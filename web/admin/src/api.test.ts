@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { AdminApi, ApiError, editableFields, nextStatuses, type TokenStore } from './api';
+import {
+  AdminApi,
+  ApiError,
+  MOCK_MARKER,
+  editableChallenge,
+  editableFields,
+  nextStatuses,
+  parseAnswers,
+  sealBundle,
+  type TokenStore,
+} from './api';
 
 function memoryStore(initial: string | null = null): TokenStore {
   let token = initial;
@@ -106,5 +116,62 @@ describe('world content', () => {
         rewardCardName: null,
       }),
     ).toEqual({ id: 'l', name: 'Lair', monsterId: 'm' });
+  });
+});
+
+describe('challenge helpers', () => {
+  it('seals a bundle so AES-GCM with the returned key opens it', async () => {
+    const html = new TextEncoder().encode('<p>Test bundle</p>');
+    const sealed = await sealBundle(html);
+    const bytes = (b64: string) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    expect(bytes(sealed.key)).toHaveLength(32);
+    expect(bytes(sealed.nonce)).toHaveLength(12);
+    const key = await crypto.subtle.importKey('raw', bytes(sealed.key), 'AES-GCM', false, [
+      'decrypt',
+    ]);
+    const opened = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: bytes(sealed.nonce) },
+      key,
+      bytes(sealed.ciphertext),
+    );
+    expect(new TextDecoder().decode(opened)).toBe('<p>Test bundle</p>');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', html));
+    expect(sealed.sha256).toBe([...digest].map((b) => b.toString(16).padStart(2, '0')).join(''));
+  });
+
+  it('refuses development mock builds', async () => {
+    const html = new TextEncoder().encode(`<script>log('${MOCK_MARKER} ready')</script>`);
+    await expect(sealBundle(html)).rejects.toThrow(/--mock/);
+  });
+
+  it('edits challenges without answers and parses the answers box', () => {
+    const c = {
+      id: 'c1',
+      seasonId: 's1',
+      cardId: 'k1',
+      cardNumber: 60,
+      cardName: 'Test Card',
+      cardTier: 'rare',
+      title: 'Test Challenge',
+      delivery: 'web',
+      bundleId: 'b1',
+      bundleName: 'Test Bundle',
+      nativeModule: null,
+      grader: { kind: 'answer', answers: 2, minSeconds: 5 },
+      steps: [],
+      status: 'live',
+      completions: 3,
+    } as const;
+    expect(editableChallenge({ ...c, steps: [] })).toEqual({
+      cardId: 'k1',
+      title: 'Test Challenge',
+      delivery: 'web',
+      bundleId: 'b1',
+      nativeModule: null,
+      grader: { kind: 'answer', minSeconds: 5 },
+      steps: [],
+      status: 'live',
+    });
+    expect(parseAnswers(' one \n\n two\n')).toEqual(['one', 'two']);
   });
 });

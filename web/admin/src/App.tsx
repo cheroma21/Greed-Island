@@ -2,13 +2,23 @@ import { useMemo, useState } from 'react';
 import { AdminApi, sessionTokenStore, type Season } from './api';
 import { ApiContext, useAction, useApi, useLoad } from './hooks';
 import { CardsPage } from './pages/Cards';
+import { ChallengesPage } from './pages/Challenges';
 import { MonstersPage, WorldPage } from './pages/Content';
 import { LedgerPage } from './pages/Ledger';
 import { PlayersPage } from './pages/Players';
 import { SeasonsPage } from './pages/Seasons';
 import { SettingsPage } from './pages/Settings';
 
-const TABS = ['seasons', 'cards', 'monsters', 'world', 'settings', 'players', 'ledger'] as const;
+const TABS = [
+  'seasons',
+  'cards',
+  'challenges',
+  'monsters',
+  'world',
+  'settings',
+  'players',
+  'ledger',
+] as const;
 type Tab = (typeof TABS)[number];
 
 export function App() {
@@ -100,6 +110,7 @@ function Console({ onSignOut }: { onSignOut: () => void }) {
         {tab === 'seasons' && <SeasonsPage seasons={list} onChange={seasons.reload} />}
         {tab !== 'seasons' && !selected && <p>Create a season first.</p>}
         {tab === 'cards' && selected && <CardsPage key={selected.id} season={selected} />}
+        {tab === 'challenges' && selected && <ChallengesPage key={selected.id} season={selected} />}
         {tab === 'monsters' && selected && <MonstersPage key={selected.id} season={selected} />}
         {tab === 'world' && selected && <WorldPage key={selected.id} season={selected} />}
         {tab === 'settings' && selected && <SettingsPage key={selected.id} season={selected} />}

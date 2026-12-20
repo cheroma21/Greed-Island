@@ -1,0 +1,28 @@
+{
+  "name": "@greed-island/challenge-sdk",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Bridge library and single-file bundler for in-app web challenges.",
+  "type": "module",
+  "main": "src/index.ts",
+  "bin": {
+    "gi-bundle": "bin/gi-bundle.mjs"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node bin/gi-bundle.mjs example/index.html --out dist/example.html && node bin/gi-bundle.mjs example/index.html --mock --out dist/example.dev.html",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

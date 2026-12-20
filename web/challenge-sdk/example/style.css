@@ -1,0 +1,26 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, system-ui, sans-serif;
+}
+main {
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem 4rem;
+}
+form {
+  display: flex;
+  gap: 0.5rem;
+}
+input {
+  flex: 1;
+  font-size: 1.1rem;
+  padding: 0.5rem;
+}
+button {
+  font-size: 1.1rem;
+  padding: 0.5rem 1rem;
+}
+.done {
+  text-decoration: line-through;
+  opacity: 0.6;
+}

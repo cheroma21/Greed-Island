@@ -4,3 +4,4 @@ ios
 package-lock.json
 docs
 web/admin/dist
+web/challenge-sdk/dist

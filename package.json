@@ -4,7 +4,8 @@
   "workspaces": [
     "server",
     "services/integrity",
-    "web/admin"
+    "web/admin",
+    "web/challenge-sdk"
   ],
   "engines": {
     "node": ">=22.12.0"

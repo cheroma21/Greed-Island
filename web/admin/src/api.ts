@@ -127,6 +127,43 @@ export interface ContentRow {
   [field: string]: unknown;
 }
 
+export interface Bundle {
+  id: string;
+  name: string;
+  size: number;
+  sha256: string;
+  createdAt: string;
+  usedBy: string | null;
+}
+
+/** A challenge as the server lists it. Answers are never returned, only a count. */
+export interface Challenge {
+  id: string;
+  seasonId: string;
+  cardId: string | null;
+  cardNumber: number | null;
+  cardName: string | null;
+  cardTier: string | null;
+  title: string;
+  delivery: 'web' | 'native';
+  bundleId: string | null;
+  bundleName: string | null;
+  nativeModule: string | null;
+  grader: ({ kind: string } & Record<string, unknown>) | null;
+  steps: unknown[];
+  status: 'draft' | 'live' | 'paused';
+  completions: number;
+  [field: string]: unknown;
+}
+
+/** What admin_bundle_upload takes: an encrypted bundle, binary fields in base64. */
+export interface SealedBundle {
+  ciphertext: string;
+  nonce: string;
+  key: string;
+  sha256: string;
+}
+
 export type ContentKind = 'loot' | 'monster' | 'habitat' | 'exclusion' | 'lair';
 
 type Fetch = typeof fetch;
@@ -227,6 +264,21 @@ export class AdminApi {
   saveSettings = (seasonId: string, settings: Partial<Settings>) =>
     this.rpc<SettingsResult>('admin_settings_set', { seasonId, settings });
 
+  bundles = (seasonId: string) =>
+    this.rpc<{ bundles: Bundle[] }>('admin_bundle_list', { seasonId }).then((r) => r.bundles);
+  uploadBundle = (seasonId: string, name: string, sealed: SealedBundle) =>
+    this.rpc<{ bundle: Bundle }>('admin_bundle_upload', { seasonId, name, ...sealed }).then(
+      (r) => r.bundle,
+    );
+  deleteBundle = (id: string) => this.rpc<{ deleted: string }>('admin_bundle_delete', { id });
+  challenges = (seasonId: string) =>
+    this.rpc<{ challenges: Challenge[] }>('admin_challenge_list', { seasonId }).then(
+      (r) => r.challenges,
+    );
+  saveChallenge = (input: Record<string, unknown>) =>
+    this.rpc<{ challenge: Challenge }>('admin_challenge_upsert', input).then((r) => r.challenge);
+  deleteChallenge = (id: string) => this.rpc<{ deleted: string }>('admin_challenge_delete', { id });
+
   /** Lists one kind of world content for a season. */
   async content(kind: ContentKind, seasonId: string): Promise<ContentRow[]> {
     switch (kind) {
@@ -284,6 +336,74 @@ export function editableFields(row: ContentRow): Record<string, unknown> {
   // Server-derived fields are dropped; the rest round-trips into the upsert.
   const { seasonId: _s, kind: _k, monsterName: _m, rewardCardName: _r, ...rest } = row;
   return rest;
+}
+
+function base64(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+
+/** Marker the challenge SDK's development mock prints; such builds must not ship. */
+export const MOCK_MARKER = '[gi mock]';
+
+/**
+ * Encrypts a bundle in the browser with a fresh AES-256-GCM key, so the plaintext never
+ * leaves this machine. The app decrypts with CryptoKit (ciphertext followed by the tag)
+ * and checks the SHA-256 of what it gets.
+ */
+export async function sealBundle(
+  html: Uint8Array<ArrayBuffer>,
+  subtle: SubtleCrypto = crypto.subtle,
+): Promise<SealedBundle> {
+  if (new TextDecoder().decode(html).includes(MOCK_MARKER)) {
+    throw new Error('this is a --mock development build; rebuild it without --mock');
+  }
+  const key = crypto.getRandomValues(new Uint8Array(32));
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const cryptoKey = await subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
+  const sealed = await subtle.encrypt({ name: 'AES-GCM', iv: nonce }, cryptoKey, html);
+  const digest = await subtle.digest('SHA-256', html);
+  return {
+    ciphertext: base64(new Uint8Array(sealed)),
+    nonce: base64(nonce),
+    key: base64(key),
+    sha256: [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join(''),
+  };
+}
+
+/**
+ * The editable part of a challenge, for the JSON editor. Answers are not part of it:
+ * the server keeps the stored hashes unless new answers are sent.
+ */
+export function editableChallenge(c: Challenge): Record<string, unknown> {
+  const {
+    id: _id,
+    seasonId: _s,
+    cardNumber: _n,
+    cardName: _cn,
+    cardTier: _t,
+    bundleName: _b,
+    completions: _c,
+    grader,
+    ...rest
+  } = c;
+  let g: Record<string, unknown> | null = grader;
+  if (grader?.kind === 'answer') {
+    const { answers: _a, ...keep } = grader;
+    g = keep;
+  }
+  return { ...rest, grader: g };
+}
+
+/** Parses the answers box: one answer per line, blanks ignored. */
+export function parseAnswers(text: string): string[] {
+  return text
+    .split('\n')
+    .map((a) => a.trim())
+    .filter((a) => a.length > 0);
 }
 
 /** Next statuses a Game Master may pick (the server enforces the same rule). */
