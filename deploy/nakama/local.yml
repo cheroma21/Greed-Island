@@ -14,6 +14,18 @@ runtime:
   path: /nakama/data/modules
   js_entrypoint: build/index.js
   http_key: defaulthttpkey
+  # Read by server/src/core/config.ts. See docs/ARCHITECTURE.md §9 for beta/prod.
+  env:
+    - GI_ENV=dev
+    - ALLOW_DEV_AUTH=true # device-ID login for the Simulator and tests
+    - SMS_PROVIDER=console # code is always 000000; nothing is sent
+    - ATTEST_MODE=off # the Simulator can't do App Attest
+    - INTEGRITY_URL=http://integrity:8081
+    - INTEGRITY_TOKEN=dev-integrity-token
+social:
+  apple:
+    # Placeholder until the Apple Developer account exists. Must match the app's bundle ID.
+    bundle_id: com.example.greedisland
 console:
   username: admin
   password: password

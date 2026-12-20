@@ -19,6 +19,21 @@ services:
       timeout: 5s
       retries: 30
 
+  # Nakama's own schema first: game tables reference public.users.
+  nakama-migrate:
+    image: heroiclabs/nakama:3.43.0
+    entrypoint:
+      [
+        '/nakama/nakama',
+        'migrate',
+        'up',
+        '--database.address',
+        'postgres:localdb@postgres:5432/nakama',
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Custom game tables live in the `game` schema, separate from Nakama's own tables.
   migrate:
     image: amacneil/dbmate:2.35.0
@@ -31,18 +46,36 @@ services:
       - ./server/migrations:/db/migrations
     command: ['--wait', 'up']
     depends_on:
-      postgres:
-        condition: service_healthy
+      nakama-migrate:
+        condition: service_completed_successfully
+
+  # Verifies App Attest attestations/assertions. Mounts the esbuild bundle, so the
+  # container needs no npm install. Attestation endpoints answer 503 until the Apple
+  # team ID, bundle ID and root CA are configured (dev runs with ATTEST_MODE=off).
+  integrity:
+    image: node:22-alpine
+    command: ['node', '/app/main.js']
+    environment:
+      PORT: '8081'
+      INTEGRITY_TOKEN: dev-integrity-token
+    volumes:
+      - ./services/integrity/dist:/app:ro
+    ports:
+      - '8081:8081'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8081/healthz']
+      interval: 2s
+      timeout: 5s
+      retries: 20
 
   nakama:
     image: heroiclabs/nakama:3.43.0
     entrypoint:
-      - /bin/sh
-      - -ecx
-      - >
-        /nakama/nakama migrate up --database.address postgres:localdb@postgres:5432/nakama &&
-        exec /nakama/nakama --config /nakama/data/local.yml
-        --database.address postgres:localdb@postgres:5432/nakama
+      - /nakama/nakama
+      - --config
+      - /nakama/data/local.yml
+      - --database.address
+      - postgres:localdb@postgres:5432/nakama
     volumes:
       - ./deploy/nakama/local.yml:/nakama/data/local.yml:ro
       - ./server/build:/nakama/data/modules/build:ro
@@ -60,6 +93,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      integrity:
+        condition: service_healthy
 
 volumes:
   pgdata:

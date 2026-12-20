@@ -30,6 +30,8 @@ Requirements: Node 22+, Docker. For the iOS app: a Mac with Xcode 16+ and
 npm ci                # install server tooling
 npm run dev:up        # build modules, start Postgres/PostGIS, run migrations, start Nakama
 npm run smoke         # call the healthcheck RPC: expects {"ok":true,...,"db":"ok"}
+npm run e2e           # sign in, verify a phone, report locations (dev mode)
+npm run e2e:strict    # App Attest end to end with a throwaway CA (restarts the stack)
 npm run dev:logs      # follow Nakama logs
 npm run dev:down      # stop (keeps data); dev:reset also wipes the database
 ```
@@ -63,3 +65,17 @@ cd ios && xcodegen generate && open GreedIsland.xcodeproj
 
 The app reads the server address from the `GAME_SERVER_URL` build setting
 (default `http://localhost:7350`, which works in the Simulator against `npm run dev:up`).
+
+## External accounts and their dev stand-ins
+
+Everything runs locally without third-party accounts. Each stand-in is swapped for the
+real service by configuration only:
+
+| Service                  | Dev stand-in                                                         | To switch to the real thing                                                                                                                                                                                            |
+| ------------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign in with Apple       | "Dev sign-in" button (device-ID login, `ALLOW_DEV_AUTH=true`)        | Apple Developer account: set the bundle ID in `ios/project.yml`, `social.apple.bundle_id` in the Nakama config, and turn `ALLOW_DEV_AUTH` off                                                                          |
+| Phone verification (SMS) | `SMS_PROVIDER=console`: nothing is sent, the code is always `000000` | Twilio Verify: `SMS_PROVIDER=twilio` plus `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`                                                                                                       |
+| App Attest               | `ATTEST_MODE=off` (the Simulator can't attest)                       | Apple Developer account: `ATTEST_MODE=strict` in Nakama; `APPLE_TEAM_ID`, `APPLE_BUNDLE_ID`, `APPLE_APP_ATTEST_ROOT_CA_FILE` (Apple's App Attestation Root CA, from Apple's Private PKI page) on the integrity service |
+| Map                      | MapKit, inside `ios/GreedIsland/Features/Map/GameMapView.swift` only | Mapbox account: add the Mapbox Maps SDK and replace that file's renderer                                                                                                                                               |
+
+`GI_ENV=prod` refuses to start with any dev stand-in enabled.

@@ -26,11 +26,24 @@ export function fakeContext(overrides: Partial<nkruntime.Context> = {}): nkrunti
   };
 }
 
+function notImplemented(name: string): () => never {
+  return () => {
+    throw new Error(`fake nk.${name} is not implemented; pass an override`);
+  };
+}
+
 export function fakeNakama(overrides: Partial<nkruntime.Nakama> = {}): nkruntime.Nakama {
   return {
     sqlQuery: () => [],
     sqlExec: () => ({ rowsAffected: 0 }),
     uuidv4: () => '00000000-0000-4000-8000-000000000000',
+    sha256Hash: notImplemented('sha256Hash'),
+    hmacSha256Hash: notImplemented('hmacSha256Hash'),
+    secureRandomBytes: notImplemented('secureRandomBytes'),
+    base16Encode: notImplemented('base16Encode'),
+    base64Encode: notImplemented('base64Encode'),
+    base64UrlEncode: notImplemented('base64UrlEncode'),
+    httpRequest: notImplemented('httpRequest'),
     ...overrides,
   };
 }

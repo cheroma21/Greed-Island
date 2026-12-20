@@ -1,0 +1,32 @@
+# Nakama configuration for the STRICT App Attest e2e test (local/CI only).
+# All keys below are public dev defaults; beta/prod inject real values via env/flags.
+name: greed-island-dev
+logger:
+  level: DEBUG
+  stdout: true
+session:
+  token_expiry_sec: 7200
+  encryption_key: dev-session-encryption-key
+  refresh_encryption_key: dev-session-refresh-key
+socket:
+  server_key: defaultkey
+runtime:
+  path: /nakama/data/modules
+  js_entrypoint: build/index.js
+  http_key: defaulthttpkey
+  # Read by server/src/core/config.ts. See docs/ARCHITECTURE.md §9 for beta/prod.
+  env:
+    - GI_ENV=dev
+    - ALLOW_DEV_AUTH=true # device-ID login for the Simulator and tests
+    - SMS_PROVIDER=console # code is always 000000; nothing is sent
+    - ATTEST_MODE=strict # strict-mode e2e only (see docker-compose.strict.yml)
+    - INTEGRITY_URL=http://integrity:8081
+    - INTEGRITY_TOKEN=dev-integrity-token
+social:
+  apple:
+    # Placeholder until the Apple Developer account exists. Must match the app's bundle ID.
+    bundle_id: com.example.greedisland
+console:
+  username: admin
+  password: password
+  signing_key: dev-console-signing-key

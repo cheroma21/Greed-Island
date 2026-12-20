@@ -7,7 +7,10 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    SWIFT_VERSION: '6.0'
+    # Swift 5 language mode with complete concurrency checking: data-race issues show
+    # as warnings, not build failures, while the codebase is young.
+    SWIFT_VERSION: '5.0'
+    SWIFT_STRICT_CONCURRENCY: complete
     MARKETING_VERSION: '0.1.0'
     CURRENT_PROJECT_VERSION: '1'
 targets:
@@ -22,13 +25,22 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         GameServerURL: $(GAME_SERVER_URL)
+        GameServerKey: $(GAME_SERVER_KEY)
+        NSLocationWhenInUseUsageDescription: >-
+          Greed Island is played around Baton Rouge. Your location shows you on the map
+          and proves you are at challenge sites.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+    entitlements:
+      path: GreedIsland/GreedIsland.entitlements
     settings:
       base:
-        # Placeholder: replace with your registered bundle ID before signing.
+        # Placeholder: replace with your registered bundle ID before signing. It must
+        # match social.apple.bundle_id in the Nakama config and APPLE_BUNDLE_ID in the
+        # integrity service.
         PRODUCT_BUNDLE_IDENTIFIER: com.example.greedisland
         GAME_SERVER_URL: http://localhost:7350
+        GAME_SERVER_KEY: defaultkey
   GreedIslandTests:
     type: bundle.unit-test
     platform: iOS

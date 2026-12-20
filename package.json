@@ -2,16 +2,17 @@
   "name": "greed-island",
   "private": true,
   "workspaces": [
-    "server"
+    "server",
+    "services/integrity"
   ],
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build": "npm run build -w server",
-    "typecheck": "npm run typecheck -w server",
-    "lint": "npm run lint -w server",
-    "test": "npm run test -w server",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "npm run lint --workspaces",
+    "test": "npm run test --workspaces",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "dev:up": "npm run build && docker compose up -d --wait",
@@ -21,7 +22,9 @@
     "db:migrate": "docker compose run --rm migrate up",
     "db:rollback": "docker compose run --rm migrate rollback",
     "db:new": "docker compose run --rm migrate new",
-    "smoke": "./scripts/smoke.sh"
+    "smoke": "./scripts/smoke.sh",
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:strict": "npm run test:live -w services/integrity"
   },
   "devDependencies": {
     "prettier": "^3.10.3"

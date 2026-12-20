@@ -1,0 +1,15 @@
+# Overlay for the strict App Attest e2e test: Nakama requires signed requests and the
+# integrity service trusts a throwaway test CA that the test writes to STRICT_TRUST_DIR.
+#   Used by services/integrity/test-live/strict.live.test.ts. Never use in beta/prod.
+services:
+  integrity:
+    environment:
+      APPLE_TEAM_ID: TEAMID1234
+      APPLE_BUNDLE_ID: com.example.greedisland
+      APPLE_APP_ATTEST_ROOT_CA_FILE: /trust/root.pem
+      ALLOW_DEVELOPMENT_ATTESTATION: 'false'
+    volumes:
+      - ${STRICT_TRUST_DIR:?set STRICT_TRUST_DIR}:/trust:ro
+  nakama:
+    volumes:
+      - ./deploy/nakama/local-strict.yml:/nakama/data/local.yml:ro

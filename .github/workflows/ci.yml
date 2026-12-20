@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   server:
-    name: Server (typecheck, lint, test, build)
+    name: Server + integrity service (typecheck, lint, test, build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,22 +28,33 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: server-build
-          path: server/build/index.js
+          path: |
+            server/build/index.js
+            services/integrity/dist/main.js
 
   integration:
-    name: Integration (Nakama + Postgres + migrations)
+    name: Integration (Nakama + Postgres + integrity + migrations)
     needs: server
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@v4
         with:
           name: server-build
-          path: server/build
+          path: .
       - name: Start stack
         run: docker compose up -d --wait
       - name: Smoke test
         run: ./scripts/smoke.sh
+      - name: End-to-end (auth, phone, location)
+        run: node scripts/e2e.mjs
+      - name: End-to-end, strict App Attest (test CA)
+        run: |
+          npm ci
+          npm run e2e:strict
       - name: Migrations roll back and re-apply
         run: |
           docker compose run --rm migrate rollback

@@ -51,7 +51,7 @@ The system design for the game described in [GAME_DESIGN.md](GAME_DESIGN.md).
 | Concern | Choice | Why |
 |---|---|---|
 | Client | Native **SwiftUI** on iOS | Best iOS polish, and direct access to location, Bluetooth, UWB, App Attest and StoreKit |
-| Map | **Mapbox Maps SDK** + a custom Mapbox Studio style | Stylized, game-like Baton Rouge rendering, with avatar and annotation layers |
+| Map | **Mapbox Maps SDK** + a custom Mapbox Studio style (MapKit stands in until the Mapbox account exists) | Stylized, game-like Baton Rouge rendering, with avatar and annotation layers |
 | Battle visuals | **SpriteKit** scene embedded in SwiftUI | Apple's 2D engine, all code |
 | Custom challenges | **WKWebView** running downloaded HTML/JS bundles + a native bridge | Unique mini-games per challenge, delivered without App Store updates, never in the binary |
 | Game server | **Nakama** (open source) with **TypeScript runtime modules** | Off-the-shelf realtime, parties, authoritative matches, auth and notifications, with custom logic in TS |
@@ -86,6 +86,7 @@ The system design for the game described in [GAME_DESIGN.md](GAME_DESIGN.md).
     npc/  events/  finale/  shop/  anticheat/  admin/
   migrations/              SQL migrations for the custom tables
   test/                    unit tests (battle engine, ledger, finale scheduling)
+/services/integrity/       App Attest verifier (Node/TS): X.509 chain, nonce, ECDSA assertions
 /services/npc/             NPC service (TS)
 /web/                      admin console + Partner Portal
 /challenge-sdk/            JS library + typings that challenge bundles use to call the
@@ -398,6 +399,25 @@ Nakama RPCs restricted to Game Master accounts. Every mutation is written to the
 ledger or an `admin_audit` table.
 
 ---
+
+### 4.12 Phase 1 implementation notes
+
+- **Accounts:** `game.accounts` (one row per Nakama user) is created by after-auth hooks
+  for Apple and device login. Device login is refused unless `ALLOW_DEV_AUTH=true`.
+- **Phone:** the SMS provider (Twilio Verify, or the console stand-in) owns the code. The
+  server stores only an HMAC hash of the number (`PHONE_HASH_KEY`), enforces one account
+  per number (unique index), 5 attempts per code, 10-minute expiry, 3 starts per account per
+  hour and 5 per number per day. Gameplay RPCs require a verified phone.
+- **App Attest:** `attest_challenge` → app `attestKey(keyId, SHA256(challenge))` →
+  `attest_register` → integrity service verifies → key stored in `game.app_attest_keys`.
+  Sensitive RPCs send `{ body, keyId, assertion }`. The body carries `ts` (±5 min) and a
+  `nonce`. The assertion is verified by the integrity service, and the key's counter
+  advances by compare-and-set, so a replay is rejected.
+- **Location:** `location_report` takes up to 60 samples. Pure logic in
+  `server/src/core/location.ts` computes speed (discounting GPS accuracy), applies the
+  15 mph speed lock (held 60 s), and records `simulated_location`, `external_accessory`,
+  `impossible_travel`, `suspicious_accuracy` and `outside_play_area` signals in
+  `game.anticheat_signals`. Signals are never returned to the client.
 
 ## 5. iOS client
 
