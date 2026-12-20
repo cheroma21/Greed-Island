@@ -35,14 +35,19 @@ export function grantKeyCard(
     available: Number(row?.available),
     distinctOwned: Number(row?.distinct_owned),
   };
-  if (result.distinctOwned === FINALE_TRIGGER_COUNT) {
+  noteKeyCardCount(logger, result.distinctOwned);
+  return result;
+}
+
+/** Called after any Key card grant with the player's distinct Key card count. */
+export function noteKeyCardCount(logger: nkruntime.Logger, distinctOwned: number): void {
+  if (distinctOwned === FINALE_TRIGGER_COUNT) {
     // The finale module (Phase 7) hooks in here.
     logger.warn(
       'player reached %d distinct Key cards: finale trigger pending',
       FINALE_TRIGGER_COUNT,
     );
   }
-  return result;
 }
 
 export function grantStack(

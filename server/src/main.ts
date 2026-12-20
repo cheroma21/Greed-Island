@@ -35,6 +35,14 @@ import {
   rpcAdminSettingsGet,
   rpcAdminSettingsSet,
 } from './rpc/adminWorld';
+import {
+  rpcAdminBundleDelete,
+  rpcAdminBundleList,
+  rpcAdminBundleUpload,
+  rpcAdminChallengeDelete,
+  rpcAdminChallengeList,
+  rpcAdminChallengeUpsert,
+} from './rpc/adminChallenges';
 import { rpcAttestChallenge, rpcAttestRegister } from './rpc/attest';
 import {
   afterAuthenticateApple,
@@ -42,6 +50,14 @@ import {
   beforeAuthenticateDevice,
 } from './rpc/auth';
 import { rpcBattleAction, rpcBattleGet, rpcBattleStart } from './rpc/battle';
+import {
+  rpcChallengeAbandon,
+  rpcChallengeCheckin,
+  rpcChallengeGet,
+  rpcChallengeStart,
+  rpcChallengesHere,
+  rpcChallengeSubmit,
+} from './rpc/challenges';
 import { rpcHealthcheck } from './rpc/healthcheck';
 import { rpcInventoryGet, rpcInventoryMove } from './rpc/inventory';
 import { rpcLocationReport } from './rpc/location';
@@ -75,6 +91,12 @@ function InitModule(
   initializer.registerRpc('battle_start', rpcBattleStart);
   initializer.registerRpc('battle_action', rpcBattleAction);
   initializer.registerRpc('battle_get', rpcBattleGet);
+  initializer.registerRpc('challenges_here', rpcChallengesHere);
+  initializer.registerRpc('challenge_start', rpcChallengeStart);
+  initializer.registerRpc('challenge_get', rpcChallengeGet);
+  initializer.registerRpc('challenge_checkin', rpcChallengeCheckin);
+  initializer.registerRpc('challenge_submit', rpcChallengeSubmit);
+  initializer.registerRpc('challenge_abandon', rpcChallengeAbandon);
 
   initializer.registerRpc('admin_create', rpcAdminCreate);
   initializer.registerRpc('admin_me', rpcAdminMe);
@@ -104,6 +126,12 @@ function InitModule(
   initializer.registerRpc('admin_lair_upsert', rpcAdminLairUpsert);
   initializer.registerRpc('admin_lair_delete', rpcAdminLairDelete);
   initializer.registerRpc('admin_battle_expire', rpcAdminBattleExpire);
+  initializer.registerRpc('admin_bundle_list', rpcAdminBundleList);
+  initializer.registerRpc('admin_bundle_upload', rpcAdminBundleUpload);
+  initializer.registerRpc('admin_bundle_delete', rpcAdminBundleDelete);
+  initializer.registerRpc('admin_challenge_list', rpcAdminChallengeList);
+  initializer.registerRpc('admin_challenge_upsert', rpcAdminChallengeUpsert);
+  initializer.registerRpc('admin_challenge_delete', rpcAdminChallengeDelete);
 
   logger.info(
     'greed-island modules loaded (v%s, env=%s, sms=%s, attest=%s, devAuth=%s)',

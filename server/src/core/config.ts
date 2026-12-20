@@ -22,9 +22,12 @@ export interface Config {
   attestMode: AttestMode;
   integrityUrl?: string;
   integrityToken?: string;
+  /** 32-character key that wraps challenge bundle keys at rest. */
+  contentKey: string;
 }
 
 const DEV_PHONE_HASH_KEY = 'dev-only-phone-hash-key';
+const DEV_CONTENT_KEY = 'dev-only-content-key-not-secret!';
 
 function oneOf<T extends string>(
   name: string,
@@ -60,7 +63,21 @@ export function parseConfig(env: Record<string, string>): Config {
     phoneHashKey = DEV_PHONE_HASH_KEY;
   }
 
-  const config: Config = { environment, allowDevAuth, phoneHashKey, smsProvider, attestMode };
+  let contentKey = env.CONTENT_KEY ?? '';
+  if (!contentKey) {
+    if (environment !== 'dev') throw new Error('config: CONTENT_KEY is required outside dev');
+    contentKey = DEV_CONTENT_KEY;
+  }
+  if (contentKey.length !== 32) throw new Error('config: CONTENT_KEY must be 32 characters');
+
+  const config: Config = {
+    environment,
+    allowDevAuth,
+    phoneHashKey,
+    smsProvider,
+    attestMode,
+    contentKey,
+  };
 
   if (smsProvider === 'twilio') {
     config.twilio = {
@@ -80,6 +97,7 @@ export function parseConfig(env: Record<string, string>): Config {
       throw new Error('config: SMS_PROVIDER=console is not allowed in prod');
     if (attestMode === 'off') throw new Error('config: ATTEST_MODE=off is not allowed in prod');
     if (phoneHashKey === DEV_PHONE_HASH_KEY) throw new Error('config: set a real PHONE_HASH_KEY');
+    if (contentKey === DEV_CONTENT_KEY) throw new Error('config: set a real CONTENT_KEY');
   }
   return config;
 }

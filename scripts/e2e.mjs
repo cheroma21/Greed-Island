@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// End-to-end check of the Phase 1-3 server flow against a running local stack
+// End-to-end check of the Phase 1-4 server flow against a running local stack
 // (`npm run dev:up`). Uses only dev-mode features: device auth, console SMS
 // (code 000000) and ATTEST_MODE=off.
 import assert from 'node:assert/strict';
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID, webcrypto } from 'node:crypto';
 
 const HOST = process.env.NAKAMA_HOST ?? 'http://127.0.0.1:7350';
 const SERVER_KEY = process.env.NAKAMA_SERVER_KEY ?? 'defaultkey';
@@ -454,5 +454,235 @@ for (const [id, payload] of [
   assert.equal(res.status, 200, `${id}: ${JSON.stringify(res.body)}`);
 }
 ok('test content is cleaned up');
+
+console.log('Phase 4 e2e: challenges, bundles, chains, native module');
+
+// The console encrypts bundles in the browser with WebCrypto; do the same here.
+const bundleHtml = `<!doctype html><title>Test Bundle</title><p>Test challenge ${randomUUID()}</p>`;
+const bundleKey = webcrypto.getRandomValues(new Uint8Array(32));
+const nonce = webcrypto.getRandomValues(new Uint8Array(12));
+const cryptoKey = await webcrypto.subtle.importKey('raw', bundleKey, 'AES-GCM', false, [
+  'encrypt',
+  'decrypt',
+]);
+const sealed = new Uint8Array(
+  await webcrypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: nonce },
+    cryptoKey,
+    Buffer.from(bundleHtml),
+  ),
+);
+const b64 = (bytes) => Buffer.from(bytes).toString('base64');
+res = await rpc(admin, 'admin_bundle_upload', {
+  seasonId: season.id,
+  name: 'E2E Bundle',
+  ciphertext: b64(sealed),
+  nonce: b64(nonce),
+  key: b64(bundleKey),
+  sha256: createHash('sha256').update(bundleHtml).digest('hex'),
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const bundle = res.body.bundle;
+res = await rpc(admin, 'admin_bundle_upload', {
+  seasonId: season.id,
+  name: 'Bad',
+  ciphertext: b64(sealed),
+  nonce: b64(nonce),
+  key: b64(bundleKey.slice(0, 16)),
+  sha256: '0'.repeat(64),
+});
+assert.equal(res.status, 400);
+ok('admins upload bundles encrypted in the browser; keys are checked');
+
+res = await rpc(admin, 'admin_card_list', { seasonId: season.id });
+const takenNos = new Set(res.body.cards.map((c) => c.number));
+const challengeNo = [...Array(49).keys()].map((i) => 51 + i).find((n) => !takenNos.has(n));
+assert.ok(challengeNo, 'no free Rare number left in the running season');
+res = await rpc(admin, 'admin_card_upsert', {
+  seasonId: season.id,
+  kind: 'key',
+  number: challengeNo,
+  name: `Test Card ${challengeNo}`,
+  cap: 5,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const challengeCard = res.body.card;
+
+const challengeBase = {
+  seasonId: season.id,
+  ...BASE,
+  radiusM: 60,
+  status: 'live',
+  maxAttempts: 3,
+  retryMinutes: 5,
+};
+res = await rpc(admin, 'admin_challenge_upsert', {
+  ...challengeBase,
+  cardId: challengeCard.id,
+  title: 'E2E Riddle',
+  intro: 'A test challenge.',
+  delivery: 'web',
+  bundleId: bundle.id,
+  steps: [{ name: 'Test Step', ...BASE, radiusM: 30 }],
+  grader: { kind: 'answer', answers: ['Test Answer'] },
+  xp: 25,
+  currencyMin: 4,
+  currencyMax: 4,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const riddle = res.body.challenge;
+assert.deepEqual(riddle.grader, { kind: 'answer', answers: 1, minSeconds: 0 });
+res = await rpc(admin, 'admin_challenge_list', { seasonId: season.id });
+assert.ok(
+  !JSON.stringify(res.body).toLowerCase().includes('test answer'),
+  'answers must never be returned',
+);
+res = await rpc(admin, 'admin_challenge_upsert', {
+  ...challengeBase,
+  title: 'E2E Native',
+  delivery: 'native',
+  nativeModule: 'echo',
+  nativeConfig: { showMillis: 500 },
+  grader: { kind: 'sequence', length: 4, symbols: 4 },
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const echo = res.body.challenge;
+res = await rpc(admin, 'admin_challenge_upsert', {
+  ...challengeBase,
+  title: 'E2E Chain',
+  delivery: 'native',
+  nativeModule: 'echo',
+  steps: [{ name: 'Far Step', lat: BASE.lat + 0.01, lng: BASE.lng, radiusM: 20 }],
+  grader: { kind: 'steps' },
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const chain = res.body.challenge;
+res = await rpc(admin, 'admin_challenge_upsert', {
+  ...challengeBase,
+  title: 'E2E Bad',
+  delivery: 'web',
+  grader: { kind: 'steps' },
+});
+assert.equal(res.status, 400);
+assert.match(res.body.message, /step/);
+ok('admins create web, native and chain challenges; answers are stored hashed');
+
+res = await rpc(
+  hunter,
+  'location_report',
+  envelope({ samples: [{ ...BASE, accuracy: 5, ts: Date.now() }] }),
+);
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(hunter, 'challenges_here');
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const here = new Map(res.body.challenges.map((c) => [c.challengeId, c]));
+for (const c of [riddle, echo, chain]) assert.equal(here.get(c.id)?.canStart, true, c.title);
+assert.ok(
+  !JSON.stringify(res.body).includes(String(BASE.lat)),
+  'challenge locations are never sent',
+);
+ok('challenges_here lists what is startable at the verified location, without locations');
+
+res = await rpc(hunter, 'challenge_start', envelope({ challengeId: riddle.id }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+let session = res.body;
+assert.deepEqual(session.grader, { kind: 'answer' });
+assert.deepEqual(session.steps, ['Test Step']);
+const key = await webcrypto.subtle.importKey(
+  'raw',
+  Buffer.from(session.bundle.key, 'base64'),
+  'AES-GCM',
+  false,
+  ['decrypt'],
+);
+const opened = Buffer.from(
+  await webcrypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: Buffer.from(session.bundle.nonce, 'base64') },
+    key,
+    Buffer.from(session.bundle.ciphertext, 'base64'),
+  ),
+).toString();
+assert.equal(opened, bundleHtml);
+assert.equal(createHash('sha256').update(opened).digest('hex'), session.bundle.sha256);
+res = await rpc(hunter, 'challenge_start', envelope({ challengeId: echo.id }));
+assert.equal(res.status, 400);
+assert.match(res.body.message, /current challenge/);
+ok('challenge_start opens one session and releases a bundle key that decrypts it');
+
+const submit = (submission) =>
+  rpc(hunter, 'challenge_submit', envelope({ sessionId: session.sessionId, submission }));
+res = await submit({ answer: 'Test Answer' });
+assert.equal(res.body.outcome, 'steps_missing', JSON.stringify(res.body));
+res = await rpc(hunter, 'challenge_checkin', envelope({ sessionId: session.sessionId }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.deepEqual(res.body, { stepsDone: 1, totalSteps: 1, checkedIn: 'Test Step' });
+res = await submit({ answer: 'wrong guess' });
+assert.deepEqual(res.body, { outcome: 'wrong', attemptsLeft: 2 });
+res = await submit({ answer: '  test ANSWER! ' });
+assert.equal(res.body.outcome, 'passed', JSON.stringify(res.body));
+assert.equal(res.body.rewards.keyCard.cardId, challengeCard.id);
+assert.equal(res.body.rewards.currency, 4);
+assert.equal(res.body.rewards.xp, 25);
+res = await rpc(hunter, 'inventory_get');
+assert.ok(res.body.keyCards.some((k) => k.cardId === challengeCard.id));
+ok('chain check-in, wrong answer, then a pass grants the Key card and bonus rewards');
+
+res = await rpc(hunter, 'challenge_start', envelope({ challengeId: riddle.id }));
+assert.equal(res.status, 400);
+assert.match(res.body.message, /already completed/);
+ok('a challenge can be completed once per player');
+
+res = await rpc(hunter, 'challenge_start', envelope({ challengeId: echo.id }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+session = res.body;
+assert.equal(session.nativeModule, 'echo');
+assert.deepEqual(session.nativeConfig, { showMillis: 500 });
+assert.equal(session.bundle, null);
+assert.equal(session.grader.sequence.length, 4);
+res = await rpc(hunter, 'challenge_get');
+assert.equal(res.body.session.sessionId, session.sessionId);
+const wrongSeq = session.grader.sequence.map((n) => (n + 1) % 4);
+res = await submit({ sequence: wrongSeq });
+assert.equal(res.body.outcome, 'wrong');
+res = await submit({ sequence: session.grader.sequence });
+assert.equal(res.body.outcome, 'passed', JSON.stringify(res.body));
+assert.equal(res.body.rewards.keyCard, null);
+ok('the native module gets a per-session sequence and passes when it is repeated');
+
+res = await rpc(hunter, 'challenge_start', envelope({ challengeId: chain.id }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+session = res.body;
+res = await rpc(hunter, 'challenge_checkin', envelope({ sessionId: session.sessionId }));
+assert.equal(res.status, 400);
+assert.match(res.body.message, /not at Far Step/);
+res = await submit({});
+assert.equal(res.body.outcome, 'steps_missing');
+res = await rpc(hunter, 'challenge_abandon', envelope({ sessionId: session.sessionId }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(hunter, 'challenge_start', envelope({ challengeId: chain.id }));
+assert.equal(res.status, 400);
+assert.match(res.body.message, /try again in 5 min/);
+ok('chain steps need the player on site, and giving up starts the retry wait');
+
+res = await rpc(admin, 'admin_challenge_delete', { id: riddle.id });
+assert.equal(res.status, 400);
+for (const c of [riddle, echo, chain]) {
+  res = await rpc(admin, 'admin_challenge_upsert', {
+    ...challengeBase,
+    id: c.id,
+    title: c.title,
+    delivery: c.delivery,
+    bundleId: c.bundleId,
+    nativeModule: c.nativeModule ?? undefined,
+    cardId: c.cardId,
+    steps: c.steps,
+    grader: { kind: c.grader.kind, length: 4, symbols: 4 },
+    status: 'paused',
+  });
+  assert.equal(res.status, 200, `${c.title}: ${JSON.stringify(res.body)}`);
+}
+res = await rpc(hunter, 'challenges_here');
+assert.ok(!res.body.challenges.some((c) => [riddle.id, echo.id, chain.id].includes(c.challengeId)));
+ok('played challenges can be paused but not deleted');
 
 console.log(`All ${step} checks passed.`);

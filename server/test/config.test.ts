@@ -9,6 +9,7 @@ describe('parseConfig', () => {
       phoneHashKey: 'dev-only-phone-hash-key',
       smsProvider: 'console',
       attestMode: 'off',
+      contentKey: 'dev-only-content-key-not-secret!',
     });
   });
 
@@ -38,11 +39,14 @@ describe('parseConfig', () => {
       ATTEST_MODE: 'strict',
       INTEGRITY_URL: 'http://i',
       INTEGRITY_TOKEN: 't',
+      CONTENT_KEY: 'k'.repeat(32),
     };
     expect(parseConfig(prod).environment).toBe('prod');
     expect(() => parseConfig({ ...prod, ALLOW_DEV_AUTH: 'true' })).toThrow(/ALLOW_DEV_AUTH/);
     expect(() => parseConfig({ ...prod, SMS_PROVIDER: 'console' })).toThrow(/console/);
     expect(() => parseConfig({ ...prod, ATTEST_MODE: 'off' })).toThrow(/ATTEST_MODE/);
     expect(() => parseConfig({ ...prod, PHONE_HASH_KEY: '' })).toThrow(/PHONE_HASH_KEY/);
+    expect(() => parseConfig({ ...prod, CONTENT_KEY: '' })).toThrow(/CONTENT_KEY/);
+    expect(() => parseConfig({ ...prod, CONTENT_KEY: 'short' })).toThrow(/32 characters/);
   });
 });

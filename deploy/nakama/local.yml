@@ -10,6 +10,8 @@ session:
   refresh_encryption_key: dev-session-refresh-key
 socket:
   server_key: defaultkey
+  # Encrypted challenge bundles (up to 4 MB, base64 in the request) are uploaded by RPC.
+  max_request_size_bytes: 8388608
 runtime:
   path: /nakama/data/modules
   js_entrypoint: build/index.js

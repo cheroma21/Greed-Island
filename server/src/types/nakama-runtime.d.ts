@@ -67,6 +67,9 @@ declare namespace nkruntime {
     hmacSha256Hash(input: string, key: string): ArrayBuffer;
     /** Verified: returns an ArrayBuffer. */
     secureRandomBytes(length: number): ArrayBuffer;
+    /** AES-256 with a 32-byte key string; output is an opaque string for aes256Decrypt. */
+    aes256Encrypt(input: string, key: string): string;
+    aes256Decrypt(input: string, key: string): string;
     base16Encode(input: string | ArrayBuffer): string;
     base64Encode(input: string | ArrayBuffer, padding?: boolean): string;
     base64UrlEncode(input: string | ArrayBuffer, padding?: boolean): string;

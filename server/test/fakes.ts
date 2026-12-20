@@ -40,6 +40,8 @@ export function fakeNakama(overrides: Partial<nkruntime.Nakama> = {}): nkruntime
     sha256Hash: notImplemented('sha256Hash'),
     hmacSha256Hash: notImplemented('hmacSha256Hash'),
     secureRandomBytes: notImplemented('secureRandomBytes'),
+    aes256Encrypt: notImplemented('aes256Encrypt'),
+    aes256Decrypt: notImplemented('aes256Decrypt'),
     base16Encode: notImplemented('base16Encode'),
     base64Encode: notImplemented('base64Encode'),
     base64UrlEncode: notImplemented('base64UrlEncode'),

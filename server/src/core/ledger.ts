@@ -37,6 +37,12 @@ const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
   battle_conflict: { code: Codes.ABORTED, message: BATTLE_CONFLICT_MESSAGE },
   battle_not_found: { code: Codes.NOT_FOUND, message: 'that battle is over' },
   bad_outcome: { code: Codes.INVALID_ARGUMENT, message: 'unknown battle outcome' },
+  session_not_found: { code: Codes.NOT_FOUND, message: 'challenge session not found' },
+  session_closed: { code: Codes.FAILED_PRECONDITION, message: 'this challenge session is over' },
+  already_completed: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'you have already completed this challenge',
+  },
 };
 
 /** Extracts the GI error code from a database error, if there is one. */
