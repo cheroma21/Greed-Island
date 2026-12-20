@@ -1,0 +1,584 @@
+# Architecture
+
+The system design for the game described in [GAME_DESIGN.md](GAME_DESIGN.md).
+
+**Design goals, in priority order:**
+
+1. **The server is the authority.** A cash prize means the phone is never trusted
+   with ownership, combat results, challenge answers or quiz answers.
+2. **Secrecy.** No card identity, challenge location, solution or quiz content ever
+   ships in the app binary or this public repository.
+3. **One person can run it.** Expected scale is dozens to a few hundred players. Keep
+   the infrastructure cheap and simple, and avoid anything that needs an ops team.
+   Avoid dead ends if the game grows.
+4. **AI-assisted development.** Prefer plain text code over visual editors, put the
+   rules in one place, and give every subsystem a clear interface.
+
+---
+
+## 1. System overview
+
+```
+┌──────────────────────────── iOS app (SwiftUI) ────────────────────────────┐
+│ Map (Mapbox) │ Battle renderer (SpriteKit) │ Challenge host (WKWebView +   │
+│ Inventory: Binder/Deck │ NPC chat │ Finale UI │  native bridge) │ Native     │
+│ CoreLocation · CoreBluetooth · NearbyInteraction · App Attest · StoreKit 2 │
+└───────────────┬───────────────────────────────────────┬───────────────────┘
+                │ Nakama client SDK (HTTPS RPC + WebSocket realtime)
+┌───────────────▼───────────────────────────────────────▼───────────────────┐
+│                         Nakama game server                                │
+│  Built-ins: auth, sessions, realtime sockets, authoritative matches,      │
+│  parties, notifications, storage, leaderboards                            │
+│  TypeScript runtime modules (this repo):                                  │
+│   ledger · cards · battle · challenges · spawns · presence/proximity      │
+│   trade · npc · events · finale · shop/iap · anticheat · admin API        │
+└───────┬──────────────────┬──────────────────┬──────────────────┬──────────┘
+        │                  │                  │                  │
+┌───────▼──────┐  ┌────────▼───────┐  ┌───────▼────────┐  ┌──────▼─────────┐
+│ Postgres +   │  │ Object storage │  │ NPC service    │  │ 3rd parties    │
+│ PostGIS      │  │ (encrypted     │  │ (TS, calls the │  │ APNs, App Store│
+│ (all game    │  │ challenge      │  │ Claude API)    │  │ Server API, ID │
+│ state)       │  │ bundles)       │  │                │  │ verification,  │
+└──────────────┘  └────────────────┘  └────────────────┘  │ SMS (phone)    │
+                                                          └────────────────┘
+┌───────────────────────────── Web apps (TypeScript) ───────────────────────┐
+│ Admin console (Game Master)        │ Partner Portal (rotating codes)       │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Technology choices
+
+| Concern | Choice | Why |
+|---|---|---|
+| Client | Native **SwiftUI** on iOS | Best iOS polish, and direct access to location, Bluetooth, UWB, App Attest and StoreKit |
+| Map | **Mapbox Maps SDK** + a custom Mapbox Studio style | Stylized, game-like Baton Rouge rendering, with avatar and annotation layers |
+| Battle visuals | **SpriteKit** scene embedded in SwiftUI | Apple's 2D engine, all code |
+| Custom challenges | **WKWebView** running downloaded HTML/JS bundles + a native bridge | Unique mini-games per challenge, delivered without App Store updates, never in the binary |
+| Game server | **Nakama** (open source) with **TypeScript runtime modules** | Off-the-shelf realtime, parties, authoritative matches, auth and notifications, with custom logic in TS |
+| Database | **Postgres + PostGIS** | Nakama's own store, plus custom geo tables queried from modules |
+| Bundle storage | S3-compatible object storage, private, signed URLs | Cheap, and access is controlled per request |
+| NPC AI | Small TS service calling the **Claude API** | Free-form NPC conversation with server-side knowledge sheets |
+| Admin + Partner Portal | TypeScript web app (e.g. Next.js), talking to Nakama's admin RPCs | One codebase for both |
+| Hosting | One small VM or container host for Nakama + NPC service, managed Postgres | Fits the expected scale. Scale vertically first |
+
+---
+
+## 2. Repository layout
+
+```
+/ios/                      Xcode project (SwiftUI app)
+  App/                     app entry, navigation, DI
+  Features/Map/            Mapbox view, avatar, spawns, heat zones
+  Features/Inventory/      Binder, Deck, item detail
+  Features/Battle/         SpriteKit scene + battle state view-model
+  Features/Challenges/     WKWebView host, bridge, native showpieces (locked)
+  Features/Social/         parties, trades, nearby list, friends, block/report
+  Features/NPC/            conversation UI
+  Features/Finale/         countdown + live quiz
+  Features/Shop/           shops, StoreKit 2 skins
+  Core/Networking/         Nakama client wrapper, RPC types
+  Core/Location/           location pipeline, speed lock, sample batching
+  Core/Proximity/          BLE token advertise/scan, NearbyInteraction
+  Core/Integrity/          App Attest key + assertions
+/server/
+  modules/                 Nakama TypeScript runtime modules (built to one JS bundle)
+    ledger/  cards/  battle/  challenges/  spawns/  presence/  trade/
+    npc/  events/  finale/  shop/  anticheat/  admin/
+  migrations/              SQL migrations for the custom tables
+  test/                    unit tests (battle engine, ledger, finale scheduling)
+/services/npc/             NPC service (TS)
+/web/                      admin console + Partner Portal
+/challenge-sdk/            JS library + typings that challenge bundles use to call the
+                           native bridge, plus a local dev harness. (No real challenges.)
+/docs/                     this documentation
+```
+
+**Real challenge bundles, quiz questions, card identities and NPC knowledge sheets
+are never committed here.** They are authored in the admin console. Challenge
+bundle source lives in a separate **private** repository and is uploaded as built
+artifacts. See [§8](#8-secrecy-model).
+
+---
+
+## 3. Data model (Postgres)
+
+Every gameplay table carries `season_id`. Nakama manages its own `users` table; the
+tables below are custom, created by migrations and accessed from modules with
+`nk.sqlQuery` / `nk.sqlExec`.
+
+### Content (written by Game Masters, secret)
+
+| Table | Key columns |
+|---|---|
+| `seasons` | id, name, status (draft/live/post_win/archived), started_at, winner_user_id |
+| `card_defs` | id, season_id, number (1–100, or null for Commons), tier (mythic/legendary/epic/rare/common), kind (key/spell/weapon/gear/consumable/currency/skin/trade/remote_party), name, art_ref, battle_effect (jsonb), cap (null = unlimited), deck_slot_cost |
+| `challenges` | id, season_id, card_def_id, title, delivery (web/native), bundle_ref, bundle_key_id, native_module_id, group_min, group_max, daylight_only, event_id (nullable), verification (jsonb: geofence, anchors), grader (jsonb: answer hashes / rules), status |
+| `challenge_steps` | challenge_id, ordinal, geofence (geography), step config. Used for multi-location chains |
+| `events` | id, season_id, name, geofence, starts_at, ends_at, status (scheduled/live/postponed/done) |
+| `quiz_questions` | id, season_id, challenge_id (null for Q100), ordinal, prompt, choices (jsonb), correct_index. **Encrypted at rest** (app-level envelope encryption) |
+| `monster_defs`, `loot_tables` | stats, abilities, tier, loot table refs, weighted entries |
+| `habitats`, `lairs` | polygon/point geography, monster pool, respawn rules, time/weather/event modifiers |
+| `exclusion_zones` | geography polygons (roads, water, private, safe zones), with a flag for whether each blocks spawns, PvP or both |
+| `npcs` | id, location point, radius, persona prompt, knowledge_sheet (jsonb, secret), daily_turn_limit |
+| `shops` | id, district polygon, inventory (jsonb) |
+| `partners` | id, kind (nonprofit/retail), name, location, totp_secret, capacity rules |
+
+### Player state
+
+| Table | Key columns |
+|---|---|
+| `players` | user_id, season_id, level, xp, hp, mp, currency, deck_slots, ghost_mode, phone_verified, flags |
+| `card_instances` | id, card_def_id, owner_user_id (nullable = in pool), zone (binder/deck), acquired_via (challenge/trade/battle/shop/drop/topup), acquired_at, trade_locked_until |
+| `stacks` | user_id, card_def_id, zone, qty. Fungible unlimited Commons, so they don't need one row per copy |
+| `supply` | card_def_id, cap, issued, burned, topups. **Available = cap + topups − issued + burned** |
+| `completions` | user_id, challenge_id, completed_at, party_id, received_card (bool), first_hand (always true) |
+| `ledger` | id, ts, op (grant/burn/transfer/consume/topup/purchase), card_instance_id or (card_def_id, qty), from_user, to_user, ref_type, ref_id. **Append-only** |
+| `parties` | id, leader_user_id, formed_at, formed_at_point, members (with join proof) |
+| `battles` | id, kind (pve/pvp), participants, monster ids, seed, log (jsonb), result, used_items per participant, loot |
+| `trades` | id, a_user, b_user, a_offer, b_offer, state, proximity_proof_id |
+| `friendships`, `blocks`, `reports` | social graph and moderation |
+| `location_samples` | user_id, ts, point, accuracy, speed, flags (simulated, accessory). Rolling 30-day retention |
+| `proximity_proofs` | id, user_a, user_b, ts, method (ble/uwb), evidence, verdict |
+| `finales` | id, season_id, triggered_by_user, triggered_at, starts_at, state |
+| `finale_answers` | finale_id, user_id, ordinal, choice, server_received_at, latency_ms, correct |
+| `iap_transactions` | user_id, original_transaction_id, product_id, state |
+| `anticheat_signals`, `review_queue` | per-user risk signals, and items awaiting Game Master review |
+
+### Invariants (enforced in the `ledger` module, inside one DB transaction each)
+
+1. A Key card copy (`card_instances` row) has at most one owner at a time.
+2. `issued − burned ≤ cap + topups` at all times. Claims lock the `supply` row
+   (`SELECT … FOR UPDATE`), so two players can never both get the last copy.
+3. Every ownership change writes a `ledger` row in the same transaction. The ledger
+   can rebuild ownership on its own, which allows auditing and dispute resolution.
+4. A card in the `binder` zone can't be used in battle, traded or stolen. Zone
+   changes are rejected while a player's Deck is frozen.
+
+---
+
+## 4. Server modules
+
+All gameplay mutations are Nakama RPCs or authoritative match messages. The client
+calls them and renders the results. Every sensitive RPC requires a valid **App
+Attest assertion** (§7.1) and a fresh location sample where location matters.
+
+### 4.1 `ledger` + `cards`
+
+- `grantKeyCard(user, cardDef, via, ref)`:
+  - Locks the supply row and checks availability.
+  - Picks an unowned instance or creates one.
+  - Writes the ledger row.
+  - If the card is now sold out, marks its challenge `unavailable`.
+- `consumeKeyCard(instance)`: called by the battle engine. It clears the owner,
+  increments `burned`, writes the ledger row and reopens the challenge (event
+  challenges reopen only when their event is live).
+- `moveZone(user, item, binder|deck)`: checks Deck slots and the frozen flag.
+- `tierCounts(user)`: returns the Deck's tier counts for the pre-battle view. It
+  never returns card identities to another player.
+- **Monthly top-up job:** a Nakama cron job, run monthly. For each capped card with
+  `available = 0`, it adds `topups += 5`, writes a ledger row and reopens the
+  challenge.
+- **99th-card check:** after every Key card grant, if the user now owns 99 distinct
+  Key card numbers (#001–#099), it calls `finale.trigger`.
+
+### 4.2 `battle`: the turn-based engine
+
+A **pure, deterministic TypeScript library** (`server/modules/battle/engine.ts`) with
+no I/O, wrapped by a Nakama **authoritative match handler**. Because the engine is
+pure, it can be tested exhaustively and replayed from `(seed, actions)`.
+
+- **State:** combatants (stats: HP, MP, ATK, DEF, MAG, RES, SPD, status effects),
+  each player's frozen Deck snapshot, turn queue, RNG seed and contribution counters.
+- **Turn order:** an initiative queue based on SPD, recomputed after speed buffs and
+  debuffs. On their turn, a player submits `attack | cast(card) | use(item) | defend
+  | flee`, with a per-turn timeout. Monsters act through a simple utility-scored AI.
+- **Card use:**
+  - Commons are spent according to their effect.
+  - **Key cards** apply their powerful `battle_effect`, then the engine emits a
+    `consume` event. The match handler calls `ledger.consumeKeyCard` when the battle
+    is committed.
+  - Every card a participant uses is recorded in `used_items`.
+- **PvP normalization:** effective level = blend(own level, opponent's level) to
+  shrink the level gap. The blend factor is a tunable setting.
+- **Contribution:** damage dealt + healing done + damage prevented, per participant.
+- **When the battle ends:**
+  - **PvE win:** roll loot from the monster's loot table (quantity and quality scale
+    with monster tier). Each drop is assigned by contribution-weighted random choice.
+  - **Party challenge or boss with a Key card reward:** the card goes to
+    `party.leader`.
+  - **PvP:** for each loser, pick one random item from their `used_items`, excluding
+    consumed Key cards and anything already spent, and transfer it to the winning
+    side by contribution-weighted pick. Bonus loot scales with the losers' strength.
+  - Everything commits in **one transaction**: transfers, consumes, XP, loot and the
+    battle log.
+- **Starting a PvP battle:**
+  - The challenger sends a request with a fresh proximity proof (§7.2).
+  - The server freezes **both** Decks the moment the challenge is issued.
+  - The target sees the challenger's tier counts and accepts or declines.
+  - Declining or timing out unfreezes both Decks.
+  - Safe zones and ghost mode block the challenge.
+  - A per-pair cooldown prevents repeated challenges.
+- **Remote party card:** when spent, it lets up to 2 non-present friends join that
+  single match over the network. The server enforces the limit of 3 uses per user
+  per day.
+
+### 4.3 `challenges`
+
+Challenge flow:
+
+```
+client: requestChallenge(challengeId, locationSample, attestation, partyId?)
+server: eligibility checks
+  ├─ inside geofence (PostGIS ST_DWithin on verified location)
+  ├─ event window live (if event-gated); daylight rule
+  ├─ supply available (not sold out)
+  ├─ group size satisfied: all party members present (proximity proofs ≤ N min old)
+  ├─ anti-cheat risk below threshold
+  └─ not already completed by this user (Key cards)
+→ issue session: { sessionId, bundleUrl (signed, 5-min TTL), bundleKey (per-session
+  wrapped), expiresAt }
+client: download → decrypt in memory → load in WKWebView via custom URL scheme
+bundle: plays; calls bridge (camera, AR, motion, timers, step check-ins…)
+bundle: submitAnswer(sessionId, payload)  →  server grades (answers never on client)
+server: on pass → ledger.grantKeyCard(to leader or solo player) + bonus loot to all
+        participants + completions rows for every participant
+client: purges bundle from memory/cache
+```
+
+- **Web bundles:**
+  - A static HTML/JS/asset bundle built in the private challenge repository with
+    `/challenge-sdk`.
+  - Stored encrypted (AES-GCM). Its key is released only inside an eligible session.
+- **The native bridge** gives bundles a narrow, permissioned API:
+  - `camera.capture`, `ar.session`, `motion.stream`, `haptics`, `audio`
+  - `location.checkIn(step)` (verified server-side)
+  - `party.broadcast` / `party.onMessage` (relayed through the Nakama party channel,
+    for split-information team puzzles)
+  - `timer`, `submit`
+  - Bundles get **no network access** except through the bridge.
+- **Native showpieces:** a few complex experiences (deep AR, 10-phone sync) are
+  written in Swift and ship in the app. They are inert until the server returns a
+  session containing their configuration and assets. Their code holds no answers
+  and no locations.
+- **Multi-step chains:** `challenge_steps` defines ordered geofenced steps. The session
+  tracks progress, and each step checks in with a fresh location and attestation.
+- **Personal details:** the challenge can record per-completion data in
+  `completions`. The quiz uses one shared question per challenge, so this is
+  optional.
+
+### 4.4 `spawns`: monsters
+
+- **Grid:** the play area is divided into ~150 m cells (geohash level 7). Roamer
+  spawns per cell are **generated deterministically** from
+  `hash(season, cell, timeBucket)`, so there's no spawn table to maintain, and every
+  client near a cell sees the same monsters.
+- **Modifiers:**
+  - Habitats (PostGIS polygons) bias which monsters appear.
+  - Time of day, current weather (pulled hourly from a weather API by a cron job) and
+    live `events` add further modifiers.
+- **Lairs and bosses:** fixed points with respawn timers, stored in the DB.
+- **Exclusions:** any spawn point inside an `exclusion_zone` is nudged to the nearest
+  legal point or dropped.
+- **Visibility:** `getNearby(location)` returns only spawns within about 200 m of the
+  player's *verified* location. The full spawn map is never exposed, so it can't be
+  scraped.
+
+### 4.5 `presence` + social
+
+- **Location stream:** the client batches location samples every 15–30 s in the
+  foreground and sends them with `isSimulatedBySoftware` / `isProducedByAccessory`
+  flags. The server records them, enforces the speed lock and computes risk
+  signals (§7.1).
+- **Friends' positions:** when a player moves, Nakama realtime streams their position
+  to online friends and party members, unless the player is in ghost mode.
+- **Heat zones:** a cron job aggregates the last hour's samples into coarse cells
+  (about 500 m) with an activity score. Cells with fewer than 3 players are hidden
+  to avoid identifying anyone.
+- **Nearby strangers:** discovered **only** through BLE (§7.2). The server turns a
+  device's observed tokens into `(username, level)` and returns nothing else.
+- **Moderation:** blocking hides both players from each other everywhere. Reports land
+  in the review queue.
+
+### 4.6 `trade`
+
+1. Proximity proof → `openTrade(a, b)`.
+2. Both players place Deck items.
+3. Each confirms. Any change resets both confirmations.
+4. The server, in one transaction:
+   - consumes one trade card from each player
+   - checks both offers are still owned and in the Deck
+   - swaps everything
+   - sets `trade_locked_until = now + 24h` on received Key cards
+   - writes ledger rows
+
+Currency can't appear in an offer.
+
+### 4.7 `npc`
+
+- **Gate:** the client opens a conversation only inside an NPC's radius, with a verified
+  location.
+- **Context:** the Nakama module forwards each turn to the NPC service with the
+  NPC's persona and **only that NPC's knowledge sheet**. The model can't leak what it
+  was never given.
+- **Guardrails:**
+  - A system prompt says to reveal hints in character, never to list or confirm
+    other cards, and never to claim knowledge outside the sheet.
+  - An output filter checks each reply against card names and secret terms *not* in
+    the sheet, and regenerates or deflects if any appear.
+  - A per-player daily turn limit applies to each NPC, plus a global spending
+    ceiling.
+  - Conversations are logged for Game Master review.
+- **Model:** a fast, low-cost Claude model by default, configurable per NPC. Only the
+  NPC service holds the API key.
+- **Rewards:** NPCs may hand out Commons through a structured action the service
+  returns (validated by the module), never by free-text claims.
+
+### 4.8 `events`
+
+- **Event windows:** Game Masters create them in the admin console (geofence, start,
+  end). A cron job flips them `live` and `done`.
+- **Postponing:** shifts the window. Pending top-ups for that event's cards wait for
+  the next live window.
+- **Effect on other modules:** while an event is live, its challenges become
+  eligible, spawn modifiers apply, and its geofence can be flagged as a 10-person
+  challenge area.
+
+### 4.9 `finale`
+
+**Trigger** (called from `cards` on the 99th distinct Key card):
+
+```ts
+function computeStart(now: Instant): Instant {
+  // 8:00 PM America/Chicago (DST-aware), at least 2 hours away
+  let candidate = atLocalTime(now, "America/Chicago", 20, 0);
+  if (candidate < now.plus({ hours: 2 })) candidate = candidate.plus({ days: 1 }); // via local date math
+  return candidate;
+}
+```
+
+- Inserts a `finales` row (`state = scheduled`). It is **idempotent**: one finale per
+  season, and a second 99-holder doesn't create another.
+- Broadcasts a push notification and an in-app banner: "A player has collected the
+  99th card. A special event for all players begins in Xh Ym." The holder isn't named
+  and the event isn't described.
+- Not reversible. Card losses after the trigger don't affect it.
+
+**Live run:**
+- About 5 minutes before the start, quiz questions are decrypted into server memory.
+  They are never stored in plaintext.
+- **One Nakama authoritative match** that every player can join. Expected load is a few
+  hundred sockets, well within one node.
+- For each question, 1 to 100:
+  - The server broadcasts `{ordinal, prompt, choices shuffled per player}`. The
+    per-player permutation is derived from `hash(finaleId, userId, ordinal)`.
+  - It accepts **one** answer per player, timestamped on the server, for 30 s plus a
+    small allowance for network delay.
+  - Then it reveals nothing and moves to the next question. No live leaderboard, so
+    no one learns answers mid-quiz.
+- **Scoring:** correct count, then the lowest total latency. The winner receives card
+  #100 through the ledger, and a prize-claim record is created.
+- **Prize claim:** ID verification (third-party vendor) plus tax forms. The admin
+  console shows the winner's ledger history and anti-cheat signals before payout.
+- **Afterwards:** the season state becomes `post_win`. Play continues and no new
+  finale can trigger.
+- **Reconnects:** a player who drops can rejoin mid-quiz. Questions they missed score
+  as wrong.
+
+### 4.10 `shop` + IAP
+
+- **Shops:** each NPC shop sells by district (PostGIS lookup of the player's verified
+  location). Purchases are server transactions in currency.
+- **Skins:** StoreKit 2 purchases, verified on the server with the **App Store Server
+  API** plus App Store Server Notifications V2 (refunds revoke skins). Skin product
+  IDs map to cosmetic `card_defs` only. Gameplay items have no IAP product.
+
+### 4.11 `admin` API
+
+Nakama RPCs restricted to Game Master accounts. Every mutation is written to the
+ledger or an `admin_audit` table.
+
+---
+
+## 5. iOS client
+
+- **Architecture:** SwiftUI + `@Observable` view-models per feature, a thin
+  `GameClient` over the Nakama Swift SDK, and async/await throughout. The client keeps
+  **no authoritative state**: it caches server snapshots and re-fetches after every
+  mutation.
+- **Map:**
+  - A Mapbox `MapView` with a custom style: stylized Baton Rouge, game palette,
+    landmark icons.
+  - The avatar is an annotation driven by CoreLocation.
+  - Spawns, NPCs, shops and heat zones are separate layers, each refreshed from
+    `getNearby`.
+- **Battle:**
+  - A `SKScene` hosted in `SpriteView`. The client sends intents and animates the
+    server's resolved event stream: damage numbers, status effects, consumes.
+  - The client never computes outcomes.
+- **Challenge host:**
+  - A `WKWebView` with a custom `WKURLSchemeHandler` that serves the decrypted bundle
+    from memory.
+  - A `WKScriptMessageHandlerWithReply` bridge exposes the permissioned API.
+  - Navigation away from the bundle's own scheme is blocked.
+- **Location:** When In Use authorization by default, with a Significant Change
+  fallback. Location runs only in the foreground in v1: no background tracking.
+  - **Speed lock:** above about 15 mph, the UI locks and actions are refused on the
+    server.
+- **Proximity:** CoreBluetooth advertises and scans for rotating tokens.
+  NearbyInteraction (UWB) gives precise distance between supported iPhones during
+  trades, PvP and party formation.
+- **Integrity:** an App Attest key is generated at first launch and attested once
+  with the server. Sensitive RPCs carry an assertion over the request payload.
+- **Offline:** read-only. Players can view the Binder and Deck and the cached map.
+  Every action requires connectivity.
+- **Push:** APNs, through Nakama notifications plus an APNs sender, for the finale
+  countdown, trade and party invites, event starts and monthly top-ups.
+
+---
+
+## 6. Web apps
+
+### Admin console (Game Masters)
+
+- **Seasons:** create, set live, reset.
+- **Card editor:** tier, cap, battle effect, art.
+- **Challenge editor:** geofence drawing on a map, steps, group size, event link,
+  bundle upload (encrypted on upload), grader config, test session from any
+  location (staff override, logged).
+- **Event scheduler:** windows, postponement.
+- **Quiz editor:** one question per challenge, plus Q100.
+- **NPC editor:** persona, knowledge sheet, location, limits.
+- **Monsters, habitats, lairs and loot tables.**
+- **Shops and districts.**
+- **Exclusion zones:** imported from OpenStreetMap (roads, water) and edited by hand.
+- **Live dashboards:** supply levels, active players, the review queue (anti-cheat
+  flags, reports), the ledger viewer per user, and finale control (status only, no
+  manual trigger).
+
+### Partner Portal
+
+- A partner signs in and gets a **rotating 6-digit code** (TOTP, 60 s) to show on a
+  tablet or phone.
+- Players enter the code inside the challenge. The server validates it against the
+  partner's secret along with the player's geofence.
+- **Capacity limits:** nonprofits can cap completions per time slot so no partner is
+  overwhelmed.
+
+---
+
+## 7. Trust and anti-cheat
+
+### 7.1 Location integrity (every challenge, battle and spawn interaction)
+
+- **App Attest:** requests must come from a genuine copy of the app on a real
+  device. Jailbroken or modified clients fail attestation.
+- **Simulation flags:** `CLLocationSourceInformation.isSimulatedBySoftware` and
+  `isProducedByAccessory` are recorded on every sample.
+- **Impossible travel:** speed between consecutive samples is checked against a
+  plausibility model.
+- **Accuracy anomalies:** suspiciously perfect accuracy values, or a sudden jump to a
+  geofence centroid, raise a flag.
+- **Risk score:** each user gets a rolling score. High risk blocks Key card actions and
+  sends the case to the **review queue**. Players are never auto-banned.
+
+### 7.2 Proximity proofs (PvP, trades, party formation, group challenges)
+
+1. The server issues each device a short-lived rotating BLE token (~60 s).
+2. Devices advertise their own token and report the tokens they observe, with RSSI
+   and, where available, UWB distance.
+3. A proof is valid only when **both** devices reported each other within the same
+   window **and** their verified GPS positions fall within about 50 m.
+4. Proofs expire after a few minutes. Group challenges need a fresh proof from every
+   member.
+
+### 7.3 Tiered challenge verification
+
+- **Rare and Epic:** geofence + attestation + location integrity.
+- **Legendary and Mythic:** the same, plus a puzzle input only obtainable on site, and
+  partner TOTP codes where a business or nonprofit is involved.
+- **Group challenges:** proximity proofs for every participant.
+
+### 7.4 Economy integrity
+
+- **Multi-account detection:** one phone number per account, plus server-side
+  analysis of App Attest key and device reuse.
+- **Collusion signals:** repeated trades or PvP losses between the same pair,
+  one-directional value flow, and new accounts feeding an older one. Flagged cases go
+  to review before any finale payout.
+- **Audit trail:** the ledger gives a complete history for prize-claim review.
+
+---
+
+## 8. Secrecy model
+
+The no-guide rule is protected by architecture, not obscurity:
+
+| Secret | Where it lives | How it reaches a player |
+|---|---|---|
+| Card identities and art | DB | Only cards the player owns, and their tier counts |
+| Challenge locations | DB (geofences) | Never sent. The client learns about a challenge when it is standing in an eligible spot and asks |
+| Challenge content | Encrypted bundles in private storage; source in a private repo | Signed URL + per-session key, only when eligible; purged after |
+| Challenge answers | Server grader config (hashed where possible) | Never |
+| Quiz questions | DB, encrypted at rest | Broadcast one at a time during the live finale |
+| NPC knowledge | DB, per NPC | Only that NPC's sheet, only to the model, only inside its radius |
+| Spawn map | Derived on the server | Only within about 200 m of a verified location |
+
+The app binary and this public repository contain **only engines, never content**.
+
+---
+
+## 9. Infrastructure and operations
+
+- **Environments:** `dev` (local Docker Compose: Nakama + Postgres/PostGIS + NPC
+  service), `beta` (TestFlight, throwaway content) and `prod`.
+- **Prod v1:**
+  - One container host running Nakama and the NPC service, plus managed Postgres with
+    PostGIS and daily backups with point-in-time recovery.
+  - Object storage for bundles and art.
+  - A CDN for card art and map style assets only. Challenge bundles are never cached
+    publicly.
+  - **Scaling path:** a bigger instance first. Nakama clusters later if ever needed.
+- **Secrets:** environment-injected. These include the Claude API key, App Store
+  keys, the APNs key, the bundle master key (used to wrap per-bundle keys) and the
+  quiz encryption key.
+- **Observability:** Nakama metrics (Prometheus), structured logs, an error tracker on
+  the client, and alerts on RPC error rates and finale health.
+- **Finale readiness:** a load-test script simulates N clients through a full
+  100-question finale. It runs before launch and before any expected finale.
+- **CI:**
+  - TypeScript type-check, lint and unit tests for the server modules (mainly the
+    battle engine, ledger invariants and finale scheduling).
+  - Swift build and tests on a macOS runner.
+  - Migrations are applied in CI against an ephemeral Postgres.
+
+---
+
+## 10. Build plan
+
+There is no pilot season. These are build phases toward a single full launch to
+friends and family. Content authoring (100 custom challenges, quiz questions, NPCs,
+monsters) runs **in parallel from Phase 3 on** and is the long pole.
+
+| Phase | Deliverable |
+|---|---|
+| 0. Foundations | Monorepo, Docker Compose dev stack, Nakama TS module build, migrations, CI |
+| 1. Identity and map | Sign in with Apple + phone verification, App Attest, location pipeline + speed lock, Mapbox stylized map with avatar |
+| 2. Cards and ledger | Card defs, supply, ledger invariants, Binder/Deck, admin console skeleton (seasons, cards) |
+| 3. Battle (PvE) | Pure battle engine + tests, authoritative match, SpriteKit renderer, monsters/spawns/habitats/exclusions, loot |
+| 4. Challenges | Challenge sessions, encrypted bundles, WKWebView host + bridge, `challenge-sdk`, grader, chains, admin challenge editor, first native showpiece |
+| 5. Social | Proximity proofs (BLE + UWB), parties, nearby list, friends' positions, heat zones, ghost mode, block/report, trading, PvP, remote party card |
+| 6. World | AI NPC service + editor, events scheduler, Partner Portal + TOTP, shops by district |
+| 7. Finale | Trigger + scheduling, live quiz match, scoring, prize-claim flow, load test |
+| 8. Monetization | StoreKit 2 skins, server verification, refund handling |
+| 9. Hardening | Anti-cheat signals + review queue, collusion detection, backups and restore drill, observability |
+| 10. QA | Closed technical beta (throwaway content, full systems, mock finale). On-site walkthroughs of every real challenge by prize-ineligible testers |
+| 11. Launch | Load real season content, legal docs live, invite friends and family |
+
+## 11. Before launch (non-technical)
+
+- A lawyer reviews the official rules, terms of service and waiver, the
+  no-purchase-necessary structure, the prize and tax handling, and the 18+
+  restriction.
+- Partner agreements with nonprofits and retailers: hosting, staff codes, capacity.
+- Mapbox and Claude API account setup, Apple Developer Program enrollment, App Store
+  listing using original branding only.

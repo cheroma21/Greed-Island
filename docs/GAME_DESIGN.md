@@ -1,0 +1,228 @@
+# Game Design Decisions
+
+The rules of the game as settled in the design interview. This file holds the
+**mechanics only**. It never holds what a specific card is, where a challenge is,
+how a challenge is solved, or any quiz question or answer. That content lives only
+in the admin console (see [ARCHITECTURE.md](ARCHITECTURE.md#8-secrecy-model)). This
+repository is public.
+
+Working names are placeholders: the game title, "Key cards" and the spell and item
+names are all still to be decided. The theme is original and set in Baton Rouge.
+The mechanics are inspired by the Greed Island arc, but no names, characters or art
+from Hunter x Hunter appear anywhere.
+
+---
+
+## 1. Launch and seasons
+
+- **Launch:** the full game is built, then released quietly to friends and family.
+  It grows by word of mouth, with no marketing push. The expected scale is dozens to
+  a few hundred players.
+- **Pre-launch QA:**
+  - A closed technical beta on TestFlight with throwaway test content. It is wiped
+    before launch.
+  - Every real challenge is walked on site by people who are not eligible for the
+    prize.
+- **Seasons:** open-ended. A season ends when the owner decides to reset it with
+  new content. Every card, challenge and quiz question is scoped to a season.
+- **After a winner:** play continues, but no further prize is awarded.
+
+## 2. Players
+
+- 18+ only. One account per person: Sign in with Apple plus a verified phone number.
+- Before payout, the winner must pass ID verification and complete tax forms.
+  Multi-accounting voids the prize.
+
+## 3. Cards
+
+### Key cards (#001–#100): the 100 needed to win
+
+| Numbers | Tier | Supply |
+|---|---|---|
+| #001–010 | Mythic | Low cap |
+| #011–020 | Legendary | Medium cap |
+| #021–050 | Epic | Cap in the thousands |
+| #051–100 | Rare | Cap in the thousands |
+
+- Exact cap numbers are admin settings.
+- **Sold out:** when every copy of a capped card is claimed, its challenge becomes
+  unavailable.
+- **Monthly top-up:** each month, every sold-out card gets **5 new copies**, and its
+  challenge reopens until they are claimed.
+- **Power:** Key cards are the most powerful cards in battle.
+- **Used in battle:** a Key card used in battle is **consumed**. It leaves the owner,
+  its supply goes back up by one, and its challenge reopens.
+- **Rarity and difficulty:** the rarer the card, the harder its challenge.
+
+### Common cards (everything outside the 100)
+
+Unlimited supply. They cover spells, utilities, weapons and gear, health and food,
+currency, skins, **trade cards** (spent to trade) and **remote party cards** (add
+remote players to one battle).
+
+## 4. Binder and Deck
+
+- **Binder:** void storage. Anything in the Binder can't be used and can't be stolen.
+- **Deck:** what you carry on your person. Only Deck items can be used in battle or
+  traded, and they can be lost.
+- **Deck slots:** the Deck has a slot limit that grows with level.
+- **Frozen Deck:** the Deck freezes when a battle challenge is issued and stays frozen
+  until the battle ends.
+- **Pre-battle view:** before accepting a challenge, each player sees the other's
+  card count **by tier** (for example, "2 Mythic · 1 Legendary · 4 Epic · 9 Common"),
+  never the specific cards.
+
+## 5. Character progression
+
+- Levels and XP, plus gear. **No jobs or classes.**
+- Levels have a low per-season cap.
+- In PvP, levels are scaled toward even, so gear and tactics decide fights, not
+  grinding time.
+- The game is mainly about exploring the city. Combat supports exploration.
+
+## 6. Battles
+
+- Turn-based, party-based JRPG combat:
+  - A speed stat sets turn order.
+  - Players attack, cast spells, use items and defend.
+  - Battles include status effects and an HP/MP-style resource economy.
+  - Every spell, item and monster has an original name.
+- **Opponents:** monsters on the map, or other players.
+- **PvP:** players must be physically near each other, and both must consent.
+- **Losing a PvP battle:** **one random item from the items the loser used in that
+  battle** goes to the winner.
+  - Stronger cards bring higher risk.
+  - Key cards used in the fight were consumed (see §3), so they are never in the
+    steal pool.
+- **Party battles:**
+  - Every losing member loses one of their own used items.
+  - The party leader, the person who formed the party, receives the Key card reward.
+- **Bonus loot:** every win (battle or challenge) generates bonus loot.
+  - Stronger opponents drop more items, and better ones.
+  - Loot is handed out randomly, weighted by contribution: damage dealt, healing done
+    and damage prevented all count.
+
+## 7. Parties
+
+- **Size:** 2–6 players. Special events and certain hard challenges require 10.
+- **Forming:** parties form **in person only**, proven by device proximity.
+- **Remote party card:** adds up to **2 remote players** to **one battle**.
+  - A player can use it at most **3 times per day**.
+  - Remote players join battles only, never challenges.
+
+## 8. Trading
+
+- In person only (proximity verified). Both players spend a trade card.
+- Only Deck items can be traded. The swap is all-or-nothing on the server, after both
+  players confirm.
+- A received Key card can't be traded again for 24 hours.
+- Currency **cannot** be traded or transferred between players.
+
+## 9. Map and monsters
+
+- Pokémon Go-style play: an avatar moves across a stylized Baton Rouge map.
+- **Monster types:**
+  - **Roamers** spawn near players.
+  - **Habitat types** are tied to real terrain and neighborhoods.
+  - **Landmark bosses** require a party.
+- **Visibility:** monsters show only within about 200 m.
+- **Dynamic spawns:** spawns change with time of day, weather and city events.
+- **Exclusions:** nothing spawns on roads, water or private property, or in unsafe
+  zones.
+
+## 10. Player visibility and safety
+
+- **Friends and party members** see each other's exact position.
+- **Strangers** appear only in a short-range Bluetooth "nearby" list, showing username
+  and level. They never appear as a map dot.
+- **Heat zones** on the map show general activity.
+- **Ghost mode** is always available. While hidden, a player can't start PvP or trades.
+- **Key card counts are never public.**
+- **Block and report** are available everywhere.
+- **Safe zones:** PvP is disabled at nonprofit partner sites, schools, hospitals and
+  places of worship.
+- **Speed lock:** no gameplay above roughly 15 mph.
+- Some challenges are daylight-only.
+- No challenge requires entering a dangerous place, such as a parade route, a road,
+  water, or the levee crown at night.
+
+## 11. Challenges
+
+- **All 100 Key challenges are custom and unique.** No reused templates.
+- Most challenges are physical and on site, spread across local retailers and
+  landmarks.
+- **Mini-game styles include:**
+  - On-site riddles
+  - Multi-location scavenger hunts
+  - AR finds
+  - Photo matching
+  - Rhythm, logic, memory and trivia games
+  - Team puzzles with split information
+  - Synchronized actions and relays
+  - Boss fights
+  - Event-specific games
+- About **70 solo and 30 group** Key challenges, with group challenges weighted
+  toward the higher tiers.
+- **Fixed requirements:** requirements never scale with player count. Solo content
+  is broad enough to keep anyone busy, and group content drives organic growth.
+- **No purchase:** no Key card challenge ever requires a purchase. Partner businesses
+  may offer purchase-triggered **Common** rewards.
+- **Event challenges:** event-gated challenges exist **only while the event is
+  live**. At any other time, those cards can only be gotten by trade or battle.
+  - A Game Master schedules every event window by hand.
+  - Monthly top-ups for sold-out event cards become claimable at the event's next
+    occurrence.
+- **Nonprofit challenges:** 5 Key cards are in-kind donation challenges with local
+  nonprofits. 3 are defined in admin content, and 2 are still to be decided.
+
+## 12. Information: the no-guide rule
+
+- The game never shows a list of cards or a guide to getting them.
+- Players learn through other players and through NPCs:
+  - **AI NPCs** are pinned to real locations. Each has a strict knowledge sheet
+    holding only hints.
+  - **Human NPCs** are partner staff.
+- No information is for sale. There is no global in-app chat.
+
+## 13. Economy
+
+- **Earning currency:** monsters, challenges and selling items to NPCs.
+- **Spending currency:** neighborhood NPC shops (each district stocks different
+  items) and skins.
+- **Real money:** buys **cosmetics only**, through Apple in-app purchase. It never
+  buys anything that affects winning.
+
+## 14. The finale
+
+1. A player collects their 99th Key card.
+2. Every player gets a notification: "A player has collected the 99th card. A special
+   event for all players begins in X hours." The notification doesn't say what the
+   event is.
+3. **Start time:** the event starts at **8:00 PM America/Chicago**, the next such time
+   at least **2 hours** away. For example, a 99th card at 4 PM gives a 4-hour
+   countdown, and one at 7:30 PM rolls to tomorrow at 8 PM.
+4. Once triggered, the event can't be cancelled, even if the holder loses cards.
+5. **Anyone can win.** The quiz has 100 multiple-choice questions, **30 seconds**
+   each:
+   - Questions 1–99: one question per Key card challenge, the same for every player.
+   - Question 100: a special question set by the owner. It is stored only in the
+     admin console.
+   - Answer choices are shuffled per player.
+6. **Winner:** the highest score takes card #100 and the cash prize. If scores tie,
+   the fastest total answer time wins.
+
+## 15. Legal guardrails (review with a lawyer before launch)
+
+- Free to play. No purchase is necessary to win, and Key cards are never sold.
+- Real-money purchases are cosmetic only.
+- Official contest rules, terms of service and a liability waiver.
+- 18+ only. Tax reporting applies to the prize.
+- Original IP only.
+
+## Still open
+
+- The game title, the Key card term, and names for spells, items and monsters.
+- Nonprofit Key cards #4 and #5.
+- The prize amount and how it's funded.
+- Launch dates.
+- Exact cap numbers, Deck slot counts, the level cap and the cooldown values.
