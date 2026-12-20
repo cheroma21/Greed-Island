@@ -1,0 +1,29 @@
+{
+  "name": "greed-island",
+  "private": true,
+  "workspaces": [
+    "server"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "npm run build -w server",
+    "typecheck": "npm run typecheck -w server",
+    "lint": "npm run lint -w server",
+    "test": "npm run test -w server",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "dev:up": "npm run build && docker compose up -d --wait",
+    "dev:down": "docker compose down",
+    "dev:reset": "docker compose down -v",
+    "dev:logs": "docker compose logs -f nakama",
+    "db:migrate": "docker compose run --rm migrate up",
+    "db:rollback": "docker compose run --rm migrate rollback",
+    "db:new": "docker compose run --rm migrate new",
+    "smoke": "./scripts/smoke.sh"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
+}

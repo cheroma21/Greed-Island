@@ -1,0 +1,20 @@
+# Nakama configuration for LOCAL DEVELOPMENT ONLY.
+# All keys below are public dev defaults; beta/prod inject real values via env/flags.
+name: greed-island-dev
+logger:
+  level: DEBUG
+  stdout: true
+session:
+  token_expiry_sec: 7200
+  encryption_key: dev-session-encryption-key
+  refresh_encryption_key: dev-session-refresh-key
+socket:
+  server_key: defaultkey
+runtime:
+  path: /nakama/data/modules
+  js_entrypoint: build/index.js
+  http_key: defaulthttpkey
+console:
+  username: admin
+  password: password
+  signing_key: dev-console-signing-key

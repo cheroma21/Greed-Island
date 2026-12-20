@@ -1,0 +1,65 @@
+# Local development stack: Postgres/PostGIS, game-schema migrations, Nakama.
+# Dev-only credentials. Never reuse these values in beta or prod.
+name: greed-island
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: localdb
+      POSTGRES_DB: nakama
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d nakama']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Custom game tables live in the `game` schema, separate from Nakama's own tables.
+  migrate:
+    image: amacneil/dbmate:2.35.0
+    environment:
+      DATABASE_URL: postgres://postgres:localdb@postgres:5432/nakama?sslmode=disable
+      DBMATE_MIGRATIONS_DIR: /db/migrations
+      DBMATE_MIGRATIONS_TABLE: game.schema_migrations
+      DBMATE_NO_DUMP_SCHEMA: 'true'
+    volumes:
+      - ./server/migrations:/db/migrations
+    command: ['--wait', 'up']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  nakama:
+    image: heroiclabs/nakama:3.43.0
+    entrypoint:
+      - /bin/sh
+      - -ecx
+      - >
+        /nakama/nakama migrate up --database.address postgres:localdb@postgres:5432/nakama &&
+        exec /nakama/nakama --config /nakama/data/local.yml
+        --database.address postgres:localdb@postgres:5432/nakama
+    volumes:
+      - ./deploy/nakama/local.yml:/nakama/data/local.yml:ro
+      - ./server/build:/nakama/data/modules/build:ro
+    ports:
+      - '7349:7349' # gRPC API
+      - '7350:7350' # HTTP API + realtime socket
+      - '7351:7351' # developer console
+    healthcheck:
+      test: ['CMD', '/nakama/nakama', 'healthcheck']
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

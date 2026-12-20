@@ -1,0 +1,47 @@
+# XcodeGen spec. The .xcodeproj is generated, not committed:
+#   brew install xcodegen && cd ios && xcodegen generate && open GreedIsland.xcodeproj
+name: GreedIsland
+options:
+  deploymentTarget:
+    iOS: '17.0'
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    MARKETING_VERSION: '0.1.0'
+    CURRENT_PROJECT_VERSION: '1'
+targets:
+  GreedIsland:
+    type: application
+    platform: iOS
+    sources: [GreedIsland]
+    info:
+      path: GreedIsland/Info.plist
+      properties:
+        CFBundleDisplayName: Greed Island
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        GameServerURL: $(GAME_SERVER_URL)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        # Placeholder: replace with your registered bundle ID before signing.
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.greedisland
+        GAME_SERVER_URL: http://localhost:7350
+  GreedIslandTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [GreedIslandTests]
+    dependencies:
+      - target: GreedIsland
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.greedisland.tests
+schemes:
+  GreedIsland:
+    build:
+      targets:
+        GreedIsland: all
+    test:
+      targets: [GreedIslandTests]
