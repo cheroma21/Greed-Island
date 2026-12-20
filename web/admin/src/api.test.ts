@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AdminApi, ApiError, nextStatuses, type TokenStore } from './api';
+import { AdminApi, ApiError, editableFields, nextStatuses, type TokenStore } from './api';
 
 function memoryStore(initial: string | null = null): TokenStore {
   let token = initial;
@@ -73,5 +73,38 @@ describe('nextStatuses', () => {
     expect(nextStatuses('draft')).toEqual(['live', 'archived']);
     expect(nextStatuses('post_win')).toEqual(['archived']);
     expect(nextStatuses('archived')).toEqual([]);
+  });
+});
+
+describe('world content', () => {
+  it('routes areas through one RPC with their kind', async () => {
+    const calls: Call[] = [];
+    const api = new AdminApi(
+      memoryStore('tok'),
+      stubFetch(
+        [
+          json(200, { habitats: [], exclusions: [{ id: 'x', seasonId: 's', name: 'Zone' }] }),
+          json(200, { area: {} }),
+        ],
+        calls,
+      ),
+    );
+    expect(await api.content('exclusion', 's')).toEqual([{ id: 'x', seasonId: 's', name: 'Zone' }]);
+    await api.saveContent('exclusion', { name: 'Zone' });
+    expect(calls[1]?.url).toContain('/v2/rpc/admin_area_upsert');
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({ name: 'Zone', kind: 'exclusion' });
+  });
+
+  it('keeps only the fields an upsert accepts', () => {
+    expect(
+      editableFields({
+        id: 'l',
+        seasonId: 's',
+        name: 'Lair',
+        monsterId: 'm',
+        monsterName: 'Shown only',
+        rewardCardName: null,
+      }),
+    ).toEqual({ id: 'l', name: 'Lair', monsterId: 'm' });
   });
 });

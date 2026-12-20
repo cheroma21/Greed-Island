@@ -101,6 +101,34 @@ export interface TopupResult {
   cardsToppedUp: number;
 }
 
+export interface Settings {
+  levelCap: number;
+  deckSlotsBase: number;
+  deckSlotsEvery: number;
+  spawnsPerCellMin: number;
+  spawnsPerCellMax: number;
+  spawnBucketMinutes: number;
+  spawnVisibleMeters: number;
+  engageMeters: number;
+  locationMaxAgeSeconds: number;
+  battleIdleMinutes: number;
+}
+
+export interface SettingsResult {
+  overrides: Partial<Settings>;
+  effective: Settings;
+}
+
+/** World content rows: the server's shape, edited as JSON. */
+export interface ContentRow {
+  id: string;
+  seasonId: string;
+  name: string;
+  [field: string]: unknown;
+}
+
+export type ContentKind = 'loot' | 'monster' | 'habitat' | 'exclusion' | 'lair';
+
 type Fetch = typeof fetch;
 
 export interface TokenStore {
@@ -195,6 +223,67 @@ export class AdminApi {
       (r) => r.entries,
     );
   topup = (seasonId: string) => this.rpc<TopupResult>('admin_topup', { seasonId });
+  settings = (seasonId: string) => this.rpc<SettingsResult>('admin_settings_get', { seasonId });
+  saveSettings = (seasonId: string, settings: Partial<Settings>) =>
+    this.rpc<SettingsResult>('admin_settings_set', { seasonId, settings });
+
+  /** Lists one kind of world content for a season. */
+  async content(kind: ContentKind, seasonId: string): Promise<ContentRow[]> {
+    switch (kind) {
+      case 'loot':
+        return (await this.rpc<{ lootTables: ContentRow[] }>('admin_loot_list', { seasonId }))
+          .lootTables;
+      case 'monster':
+        return (await this.rpc<{ monsters: ContentRow[] }>('admin_monster_list', { seasonId }))
+          .monsters;
+      case 'lair':
+        return (await this.rpc<{ lairs: ContentRow[] }>('admin_lair_list', { seasonId })).lairs;
+      case 'habitat':
+      case 'exclusion': {
+        const r = await this.rpc<{ habitats: ContentRow[]; exclusions: ContentRow[] }>(
+          'admin_area_list',
+          { seasonId },
+        );
+        return kind === 'habitat' ? r.habitats : r.exclusions;
+      }
+    }
+  }
+
+  /** Creates (no id) or updates (with id) one item of world content. */
+  saveContent(kind: ContentKind, input: Record<string, unknown>): Promise<unknown> {
+    switch (kind) {
+      case 'loot':
+        return this.rpc('admin_loot_upsert', input);
+      case 'monster':
+        return this.rpc('admin_monster_upsert', input);
+      case 'lair':
+        return this.rpc('admin_lair_upsert', input);
+      case 'habitat':
+      case 'exclusion':
+        return this.rpc('admin_area_upsert', { ...input, kind });
+    }
+  }
+
+  deleteContent(kind: ContentKind, id: string): Promise<unknown> {
+    switch (kind) {
+      case 'loot':
+        return this.rpc('admin_loot_delete', { id });
+      case 'monster':
+        return this.rpc('admin_monster_delete', { id });
+      case 'lair':
+        return this.rpc('admin_lair_delete', { id });
+      case 'habitat':
+      case 'exclusion':
+        return this.rpc('admin_area_delete', { id, kind });
+    }
+  }
+}
+
+/** The editable part of a content row: what the upsert RPC accepts. */
+export function editableFields(row: ContentRow): Record<string, unknown> {
+  // Server-derived fields are dropped; the rest round-trips into the upsert.
+  const { seasonId: _s, kind: _k, monsterName: _m, rewardCardName: _r, ...rest } = row;
+  return rest;
 }
 
 /** Next statuses a Game Master may pick (the server enforces the same rule). */

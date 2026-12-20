@@ -86,6 +86,12 @@ describe('parseCardDefInput', () => {
     expect(() => parseCardDefInput({ kind: 'spell', name: 'Test', battleEffect: [] })).toThrow(
       /battleEffect/,
     );
+    expect(() =>
+      parseCardDefInput({ kind: 'spell', name: 'Test', battleEffect: { active: { target: 'x' } } }),
+    ).toThrow(/active/);
+    expect(() =>
+      parseCardDefInput({ kind: 'weapon', name: 'Test', battleEffect: { passive: { atk: 3 } } }),
+    ).not.toThrow();
   });
 });
 

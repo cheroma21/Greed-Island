@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// End-to-end check of the Phase 1-2 server flow against a running local stack
+// End-to-end check of the Phase 1-3 server flow against a running local stack
 // (`npm run dev:up`). Uses only dev-mode features: device auth, console SMS
 // (code 000000) and ATTEST_MODE=off.
 import assert from 'node:assert/strict';
@@ -284,5 +284,175 @@ res = await serverRpc('admin_topup', {});
 assert.equal(res.status, 200, JSON.stringify(res.body));
 assert.equal(res.body.seasonId, season.id);
 ok('the monthly top-up runs server-to-server');
+
+console.log('Phase 3 e2e: spawns, PvE battles, loot');
+
+// Dense, in-reach spawns for the test; the season's own overrides are restored after.
+res = await rpc(admin, 'admin_settings_get', { seasonId: season.id });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const savedSettings = res.body.overrides;
+res = await rpc(admin, 'admin_settings_set', {
+  seasonId: season.id,
+  settings: { ...savedSettings, spawnsPerCellMin: 3, spawnsPerCellMax: 3, engageMeters: 200 },
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(admin, 'admin_settings_set', { seasonId: season.id, settings: { bogus: 1 } });
+assert.equal(res.status, 400);
+ok('admins tune per-season settings, strictly validated');
+
+res = await rpc(admin, 'admin_loot_upsert', {
+  seasonId: season.id,
+  name: 'E2E Loot',
+  rolls: 1,
+  entries: [{ cardId: potion.id, weight: 1, min: 2, max: 2 }],
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const lootTable = res.body.lootTable;
+res = await rpc(admin, 'admin_loot_upsert', {
+  seasonId: season.id,
+  name: 'E2E Bad Loot',
+  entries: [{ cardId: randomUUID() }],
+});
+assert.equal(res.status, 400);
+const monsterName = `E2E Slime ${randomUUID().slice(0, 4)}`;
+res = await rpc(admin, 'admin_monster_upsert', {
+  seasonId: season.id,
+  name: monsterName,
+  level: 1,
+  stats: { hp: 1, atk: 0, def: 0, spd: 1 },
+  lootTableId: lootTable.id,
+  xp: 40,
+  currencyMin: 3,
+  currencyMax: 3,
+  roams: true,
+  roamWeight: 1000,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const monster = res.body.monster;
+res = await rpc(admin, 'admin_monster_upsert', { seasonId: season.id, name: 'Bad', stats: {} });
+assert.equal(res.status, 400);
+ok('admins create loot tables and monsters, with card and stat checks');
+
+// A fresh verified player, standing still at BASE.
+const hunter = await authenticate();
+const hunterPhone = randomPhone();
+assert.equal((await rpc(hunter, 'phone_start', { phone: hunterPhone })).status, 200);
+assert.equal(
+  (await rpc(hunter, 'phone_confirm', { phone: hunterPhone, code: '000000' })).status,
+  200,
+);
+res = await rpc(hunter, 'spawns_nearby');
+assert.equal(res.status, 400);
+assert.match(res.body.message, /location/);
+res = await rpc(
+  hunter,
+  'location_report',
+  envelope({ samples: [{ ...BASE, accuracy: 5, ts: Date.now() }] }),
+);
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(hunter, 'spawns_nearby');
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const target = res.body.spawns.find((s) => s.name === monsterName && s.inRange);
+assert.ok(target, `no ${monsterName} in range: ${JSON.stringify(res.body.spawns.slice(0, 5))}`);
+assert.ok(
+  res.body.spawns.every((s) => s.distanceM <= 200),
+  'only spawns inside the visible radius are returned',
+);
+ok('spawns_nearby needs a fresh location and shows nearby monsters');
+
+res = await rpc(hunter, 'battle_start', { spawnId: target.spawnId });
+assert.equal(res.status, 400);
+assert.match(res.body.message, /wrapped/);
+res = await rpc(hunter, 'battle_start', envelope({ spawnId: target.spawnId }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const battleId = res.body.battleId;
+assert.equal(res.body.result, null);
+assert.ok(!JSON.stringify(res.body).includes('seed'), 'the battle seed must never reach players');
+res = await rpc(hunter, 'battle_get');
+assert.equal(res.body.battleId, battleId);
+res = await rpc(hunter, 'inventory_move', envelope({ cardId: potion.id, zone: 'deck', qty: 1 }));
+assert.equal(res.status, 400);
+ok('battle_start opens a battle, resumable with battle_get');
+
+res = await rpc(hunter, 'battle_action', envelope({ battleId, action: { type: 'dance' } }));
+assert.equal(res.status, 400);
+res = await rpc(hunter, 'battle_action', envelope({ battleId, action: { type: 'attack' } }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const result = res.body.result;
+assert.equal(result?.outcome, 'victory', JSON.stringify(res.body));
+assert.ok(result.xp > 0);
+assert.equal(result.currency, 3);
+assert.deepEqual(
+  result.loot.map((l) => [l.cardId, l.qty]),
+  [[potion.id, 2]],
+);
+res = await rpc(hunter, 'inventory_get');
+assert.equal(res.body.commons.find((c) => c.cardId === potion.id)?.qty, 2);
+res = await rpc(hunter, 'battle_get');
+assert.equal(res.body.battleId, null);
+ok('a won battle pays XP, currency and loot into the Binder');
+
+res = await rpc(hunter, 'spawns_nearby');
+assert.ok(!res.body.spawns.some((s) => s.spawnId === target.spawnId));
+res = await rpc(hunter, 'battle_start', envelope({ spawnId: target.spawnId }));
+assert.equal(res.status, 400);
+assert.match(res.body.message, /already beat/);
+ok('a beaten spawn is gone for that player');
+
+res = await rpc(admin, 'admin_card_list', { seasonId: season.id });
+const taken = new Set(res.body.cards.map((c) => c.number));
+const rewardNo = [...Array(49).keys()].map((i) => 51 + i).find((n) => !taken.has(n));
+assert.ok(rewardNo, 'no free Rare number left in the running season');
+res = await rpc(admin, 'admin_card_upsert', {
+  seasonId: season.id,
+  kind: 'key',
+  number: rewardNo,
+  name: `Test Card ${rewardNo}`,
+  cap: 1,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const rewardCard = res.body.card;
+res = await rpc(admin, 'admin_lair_upsert', {
+  seasonId: season.id,
+  name: 'E2E Lair',
+  ...BASE,
+  monsterId: monster.id,
+  respawnMinutes: 60,
+  rewardCardId: rewardCard.id,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const lair = res.body.lair;
+res = await rpc(hunter, 'spawns_nearby');
+assert.ok(res.body.lairs.some((l) => l.lairId === lair.id && l.inRange));
+res = await rpc(hunter, 'battle_start', envelope({ lairId: lair.id }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(
+  hunter,
+  'battle_action',
+  envelope({ battleId: res.body.battleId, action: { type: 'attack' } }),
+);
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.result.outcome, 'victory');
+assert.equal(res.body.result.keyCard?.cardId, rewardCard.id);
+res = await rpc(hunter, 'battle_start', envelope({ lairId: lair.id }));
+assert.equal(res.status, 400);
+assert.match(res.body.message, /empty/);
+ok('a lair awards its Key card, then rests');
+
+res = await serverRpc('admin_battle_expire', {});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(typeof res.body.closed, 'number');
+ok('idle battles are closed server-to-server');
+
+for (const [id, payload] of [
+  ['admin_lair_delete', { id: lair.id }],
+  ['admin_monster_delete', { id: monster.id }],
+  ['admin_loot_delete', { id: lootTable.id }],
+  ['admin_settings_set', { seasonId: season.id, settings: savedSettings }],
+]) {
+  res = await rpc(admin, id, payload);
+  assert.equal(res.status, 200, `${id}: ${JSON.stringify(res.body)}`);
+}
+ok('test content is cleaned up');
 
 console.log(`All ${step} checks passed.`);

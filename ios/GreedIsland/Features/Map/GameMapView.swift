@@ -8,6 +8,21 @@ struct GameMapView: View {
     @Environment(AppModel.self) private var model
     @State private var camera: MapCameraPosition = .userLocation(fallback: .region(Self.batonRouge))
     @State private var showingCards = false
+    @State private var showingBattle = false
+    @State private var selected: Selection?
+
+    /// A monster or lair the player tapped, waiting for "Fight".
+    enum Selection: Identifiable, Equatable {
+        case spawn(NearbyWorld.Spawn)
+        case lair(NearbyWorld.Lair)
+
+        var id: String {
+            switch self {
+            case let .spawn(s): return s.id
+            case let .lair(l): return l.id
+            }
+        }
+    }
 
     static let batonRouge = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 30.4515, longitude: -91.1871),
@@ -23,6 +38,22 @@ struct GameMapView: View {
                         AvatarMarker()
                     }
                     .annotationTitles(.hidden)
+                }
+                ForEach(model.spawns.world?.spawns ?? []) { spawn in
+                    Annotation(spawn.name, coordinate: CLLocationCoordinate2D(latitude: spawn.lat, longitude: spawn.lng)) {
+                        Button { selected = .spawn(spawn) } label: {
+                            SpawnMarker(rank: spawn.rank, inRange: spawn.inRange)
+                        }
+                        .accessibilityLabel("\(spawn.name), level \(spawn.level), \(Int(spawn.distanceM)) meters away")
+                    }
+                }
+                ForEach(model.spawns.world?.lairs ?? []) { lair in
+                    Annotation(lair.name, coordinate: CLLocationCoordinate2D(latitude: lair.lat, longitude: lair.lng)) {
+                        Button { selected = .lair(lair) } label: {
+                            LairMarker(available: lair.availableAt == nil, inRange: lair.inRange)
+                        }
+                        .accessibilityLabel("\(lair.name) lair, \(Int(lair.distanceM)) meters away")
+                    }
                 }
             }
             .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: false))
@@ -48,6 +79,24 @@ struct GameMapView: View {
         .sheet(isPresented: $showingCards) {
             InventoryView(model: model.inventory)
         }
+        .sheet(item: $selected) { selection in
+            EncounterSheet(selection: selection) { target in
+                selected = nil
+                showingBattle = true
+                Task { await model.battle.start(target) }
+            }
+            .presentationDetents([.height(220)])
+        }
+        .fullScreenCover(isPresented: $showingBattle) {
+            BattleView(model: model.battle) {
+                showingBattle = false
+                model.battle.reset()
+                Task {
+                    await model.spawns.refresh()
+                    await model.inventory.load()
+                }
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             Menu {
                 Button("Recenter") { camera = .userLocation(fallback: .region(Self.batonRouge)) }
@@ -60,6 +109,12 @@ struct GameMapView: View {
         .onAppear {
             location.requestPermission()
             location.start()
+            model.spawns.start()
+        }
+        .onDisappear { model.spawns.stop() }
+        .task {
+            // Reopen a battle left running when the app was closed.
+            if await model.battle.resume() { showingBattle = true }
         }
     }
 }
@@ -71,6 +126,71 @@ private struct AvatarMarker: View {
             Circle().fill(.orange).frame(width: 22, height: 22)
                 .overlay(Circle().stroke(.white, lineWidth: 3))
         }
+    }
+}
+
+private struct SpawnMarker: View {
+    let rank: String
+    let inRange: Bool
+
+    var body: some View {
+        Image(systemName: rank == "boss" ? "flame.circle.fill" : rank == "elite" ? "star.circle.fill" : "pawprint.circle.fill")
+            .font(.system(size: 30))
+            .foregroundStyle(.white, rank == "normal" ? .green : rank == "elite" ? .purple : .red)
+            .opacity(inRange ? 1 : 0.55)
+            .shadow(radius: inRange ? 4 : 0)
+    }
+}
+
+private struct LairMarker: View {
+    let available: Bool
+    let inRange: Bool
+
+    var body: some View {
+        Image(systemName: "building.columns.circle.fill")
+            .font(.system(size: 34))
+            .foregroundStyle(.white, available ? .red : .gray)
+            .opacity(inRange ? 1 : 0.6)
+    }
+}
+
+/// Details of a tapped monster or lair, with Fight when it is close enough.
+private struct EncounterSheet: View {
+    let selection: GameMapView.Selection
+    let fight: (BattleTarget) -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            switch selection {
+            case let .spawn(spawn):
+                Text(spawn.name).font(.title2.bold())
+                Text("Level \(spawn.level) · \(spawn.rank.capitalized) · \(Int(spawn.distanceM)) m away")
+                    .foregroundStyle(.secondary)
+                fightButton(enabled: spawn.inRange, hint: "Get closer to fight") { fight(.spawn(spawn.spawnId)) }
+            case let .lair(lair):
+                Text(lair.name).font(.title2.bold())
+                Text("\(lair.monsterName) · Level \(lair.level) · \(Int(lair.distanceM)) m away")
+                    .foregroundStyle(.secondary)
+                if lair.availableAt != nil {
+                    Text("Empty for now. Come back later.").foregroundStyle(.secondary)
+                } else {
+                    fightButton(enabled: lair.inRange, hint: "Get closer to fight") { fight(.lair(lair.lairId)) }
+                }
+            }
+            Text("Your Deck is locked during the fight. Cards you use may be spent, win or lose.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding()
+    }
+
+    @ViewBuilder
+    private func fightButton(enabled: Bool, hint: String, action: @escaping () -> Void) -> some View {
+        Button("Fight", action: action)
+            .buttonStyle(.borderedProminent)
+            .disabled(!enabled)
+        if !enabled { Text(hint).font(.footnote).foregroundStyle(.secondary) }
     }
 }
 

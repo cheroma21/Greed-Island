@@ -94,6 +94,11 @@ remote players to one battle).
   - Stronger cards bring higher risk.
   - Key cards used in the fight were consumed (see §3), so they are never in the
     steal pool.
+- **Monster battles:** the Deck freezes for the fight. Losing or fleeing gains
+  nothing, and cards used stay spent, but a monster never takes an item. Bosses can't
+  be fled from. A beaten monster disappears for that player; a lair can be beaten
+  again after its respawn time. Level cap, Deck slot growth and spawn density are
+  per-season settings.
 - **Party battles:**
   - Every losing member loses one of their own used items.
   - The party leader, the person who formed the party, receives the Key card reward.
@@ -124,7 +129,8 @@ remote players to one battle).
 - **Monster types:**
   - **Roamers** spawn near players.
   - **Habitat types** are tied to real terrain and neighborhoods.
-  - **Landmark bosses** require a party.
+  - **Landmark bosses** require a party (until parties exist, lairs can be fought
+    solo).
 - **Visibility:** monsters show only within about 200 m.
 - **Dynamic spawns:** spawns change with time of day, weather and city events.
 - **Exclusions:** nothing spawns on roads, water or private property, or in unsafe

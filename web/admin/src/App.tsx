@@ -2,11 +2,14 @@ import { useMemo, useState } from 'react';
 import { AdminApi, sessionTokenStore, type Season } from './api';
 import { ApiContext, useAction, useApi, useLoad } from './hooks';
 import { CardsPage } from './pages/Cards';
+import { MonstersPage, WorldPage } from './pages/Content';
 import { LedgerPage } from './pages/Ledger';
 import { PlayersPage } from './pages/Players';
 import { SeasonsPage } from './pages/Seasons';
+import { SettingsPage } from './pages/Settings';
 
-type Tab = 'seasons' | 'cards' | 'players' | 'ledger';
+const TABS = ['seasons', 'cards', 'monsters', 'world', 'settings', 'players', 'ledger'] as const;
+type Tab = (typeof TABS)[number];
 
 export function App() {
   const api = useMemo(() => new AdminApi(sessionTokenStore()), []);
@@ -74,7 +77,7 @@ function Console({ onSignOut }: { onSignOut: () => void }) {
       <header>
         <strong>Greed Island · Game Master</strong>
         <nav>
-          {(['seasons', 'cards', 'players', 'ledger'] as Tab[]).map((t) => (
+          {TABS.map((t) => (
             <button key={t} className={t === tab ? 'active' : ''} onClick={() => setTab(t)}>
               {t[0]?.toUpperCase() + t.slice(1)}
             </button>
@@ -97,6 +100,9 @@ function Console({ onSignOut }: { onSignOut: () => void }) {
         {tab === 'seasons' && <SeasonsPage seasons={list} onChange={seasons.reload} />}
         {tab !== 'seasons' && !selected && <p>Create a season first.</p>}
         {tab === 'cards' && selected && <CardsPage key={selected.id} season={selected} />}
+        {tab === 'monsters' && selected && <MonstersPage key={selected.id} season={selected} />}
+        {tab === 'world' && selected && <WorldPage key={selected.id} season={selected} />}
+        {tab === 'settings' && selected && <SettingsPage key={selected.id} season={selected} />}
         {tab === 'players' && selected && <PlayersPage key={selected.id} season={selected} />}
         {tab === 'ledger' && selected && <LedgerPage key={selected.id} season={selected} />}
       </main>

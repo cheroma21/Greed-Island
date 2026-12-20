@@ -125,3 +125,16 @@ th {
   padding: 12px;
   border: 1px solid #e4e4e0;
 }
+
+.content-section {
+  margin-bottom: 2rem;
+}
+
+.content-section textarea {
+  font-family: ui-monospace, monospace;
+  width: 100%;
+}
+
+tr.editing {
+  background: #fff7d6;
+}

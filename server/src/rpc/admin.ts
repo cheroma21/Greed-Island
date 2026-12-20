@@ -12,7 +12,7 @@ import { withDb } from './db';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_ADMIN_PASSWORD = 12;
 
-function iso(col: string): string {
+export function iso(col: string): string {
   return `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 }
 
@@ -32,12 +32,12 @@ export function requireAdmin(ctx: nkruntime.Context, nk: nkruntime.Nakama): stri
 }
 
 /** An admin, or a server-to-server call made with the runtime http_key (no session). */
-function requireAdminOrServer(ctx: nkruntime.Context, nk: nkruntime.Nakama): string | null {
+export function requireAdminOrServer(ctx: nkruntime.Context, nk: nkruntime.Nakama): string | null {
   if (!ctx.userId) return null;
   return requireAdmin(ctx, nk);
 }
 
-function audit(
+export function audit(
   nk: nkruntime.Nakama,
   actor: string,
   action: string,

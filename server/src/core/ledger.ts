@@ -3,6 +3,9 @@
 // so database details never leak.
 import { Codes, rpcError, type Code } from './errors';
 
+/** Shown when two requests raced on one battle. */
+export const BATTLE_CONFLICT_MESSAGE = 'that battle was updated by another request, reload it';
+
 const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
   sold_out: { code: Codes.FAILED_PRECONDITION, message: 'no copies of this card are available' },
   reserved_card: {
@@ -26,6 +29,14 @@ const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
     message: 'card rules are locked once the season leaves draft',
   },
   ledger_append_only: { code: Codes.PERMISSION_DENIED, message: 'the ledger is append-only' },
+  battle_active: { code: Codes.FAILED_PRECONDITION, message: 'finish your current battle first' },
+  deck_changed: {
+    code: Codes.ABORTED,
+    message: 'your Deck changed while the battle was starting, try again',
+  },
+  battle_conflict: { code: Codes.ABORTED, message: BATTLE_CONFLICT_MESSAGE },
+  battle_not_found: { code: Codes.NOT_FOUND, message: 'that battle is over' },
+  bad_outcome: { code: Codes.INVALID_ARGUMENT, message: 'unknown battle outcome' },
 };
 
 /** Extracts the GI error code from a database error, if there is one. */

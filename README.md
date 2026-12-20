@@ -30,8 +30,8 @@ Requirements: Node 22+, Docker. For the iOS app: a Mac with Xcode 16+ and
 npm ci                # install server tooling
 npm run dev:up        # build modules, start Postgres/PostGIS, run migrations, start Nakama
 npm run smoke         # call the healthcheck RPC: expects {"ok":true,...,"db":"ok"}
-npm run e2e           # sign in, verify a phone, report locations, cards and admin (dev mode)
-npm run test:db       # ledger functions against Postgres, including concurrent claims
+npm run e2e           # sign in, verify a phone, locations, cards, admin, spawns and battles (dev mode)
+npm run test:db       # ledger and battle functions against Postgres, incl. concurrent claims
 npm run e2e:strict    # App Attest end to end with a throwaway CA (restarts the stack)
 npm run dev:logs      # follow Nakama logs
 npm run dev:down      # stop (keeps data); dev:reset also wipes the database
@@ -52,8 +52,13 @@ curl -s -H 'Content-Type: application/json' \
 npm run admin:dev     # http://127.0.0.1:5173, proxies /v2 to the local Nakama
 ```
 
-The console covers seasons, the card editor with live supply, player lookup with grants,
-and the ledger viewer. The `scheduler` container runs the monthly supply top-up.
+The console covers seasons, the card editor with live supply, monsters and loot tables,
+the world (habitats, exclusion zones and lairs as GeoJSON), per-season settings, player
+lookup with grants, and the ledger viewer. The `scheduler` container runs the monthly
+supply top-up and closes idle battles every 5 minutes.
+
+To see monsters while developing, create a roaming monster (Monsters page) and raise
+"Spawns per cell" in Settings; spawns appear around your reported location.
 
 ### Server checks
 

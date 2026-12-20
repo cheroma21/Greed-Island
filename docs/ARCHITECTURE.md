@@ -126,6 +126,12 @@ tables below are custom, created by migrations and accessed from modules with
 | `shops` | id, district polygon, inventory (jsonb) |
 | `partners` | id, kind (nonprofit/retail), name, location, totp_secret, capacity rules |
 
+| `monster_defs` | id, season_id, name, rank (normal/elite/boss), level, stats, abilities, loot_table_id, xp, currency range, roams, roam_weight, allows_flee, art_ref |
+| `loot_tables` | id, season_id, name, rolls, entries [{ cardId, weight, min, max }] |
+| `habitats`, `exclusion_zones` | PostGIS multipolygons: spawn pools by area, and areas with no spawns (or no PvP) |
+| `lairs` | fixed boss points: monster, respawn_minutes, optional Key card reward |
+| `seasons.settings` | per-season overrides of tunables (level cap, Deck slots, spawn density, ranges, timeouts); defaults in `server/src/core/settings.ts` |
+
 ### Player state
 
 | Table | Key columns |
@@ -137,7 +143,8 @@ tables below are custom, created by migrations and accessed from modules with
 | `completions` | user_id, challenge_id, completed_at, party_id, received_card (bool), first_hand (always true) |
 | `ledger` | id, ts, season_id, op (grant/burn/transfer/consume/topup/purchase), card_def_id, card_instance_id, qty, from_user, to_user, via, ref_type, ref_id, actor. **Append-only** (a trigger rejects UPDATE/DELETE) |
 | `parties` | id, leader_user_id, formed_at, formed_at_point, members (with join proof) |
-| `battles` | id, kind (pve/pvp), participants, monster ids, seed, log (jsonb), result, used_items per participant, loot |
+| `battles` | id, kind (pve/pvp), user_id, source (roamer/lair), source_ref, seed (never sent to clients), state (jsonb: combatants, used and spent cards, contribution), actions (jsonb log), version, status (active/victory/defeat/fled/expired), result, expires_at |
+| `spawn_defeats`, `lair_defeats` | which roaming spawns a player has beaten (hidden for them), and lair wins (for respawn timers) |
 | `trades` | id, a_user, b_user, a_offer, b_offer, state, proximity_proof_id |
 | `friendships`, `blocks`, `reports` | social graph and moderation |
 | `location_samples` | user_id, ts, point, accuracy, speed, flags (simulated, accessory). Rolling 30-day retention |
@@ -190,9 +197,11 @@ Attest assertion** (§7.1) and a fresh location sample where location matters.
 
 ### 4.2 `battle`: the turn-based engine
 
-A **pure, deterministic TypeScript library** (`server/modules/battle/engine.ts`) with
-no I/O, wrapped by a Nakama **authoritative match handler**. Because the engine is
-pure, it can be tested exhaustively and replayed from `(seed, actions)`.
+A **pure, deterministic TypeScript library** (`server/src/core/battle/engine.ts`) with
+no I/O. Solo PvE battles run over RPCs with the state stored in `game.battles` (see
+§4.14); party and PvP battles will wrap the same engine in a Nakama **authoritative
+match handler** in Phase 5. Because the engine is pure, it can be tested exhaustively
+and replayed from `(seed, actions)`.
 
 - **State:** combatants (stats: HP, MP, ATK, DEF, MAG, RES, SPD, status effects),
   each player's frozen Deck snapshot, turn queue, RNG seed and contribution counters.
@@ -456,6 +465,45 @@ ledger or an `admin_audit` table.
 - **Player RPCs:** `inventory_get` returns only the caller's own cards and never supply
   numbers. `inventory_move` takes the attested envelope.
 
+### 4.14 Phase 3 implementation notes
+
+- **Solo battles over RPCs, not a realtime match:** `battle_start`, `battle_action` and
+  `battle_get` load the stored state, apply one action with the pure engine and save it
+  with an optimistic `version` check (`game.save_battle_turn`). Turn-based solo play
+  needs no socket, survives app restarts and keeps everything inspectable in Postgres.
+  Parties and PvP (Phase 5) will run the same engine inside a match handler.
+- **Starting:** the server checks the player's *verified* location (fresh, not
+  speed-locked) is within `engageMeters` of the spawn or lair, then builds the player
+  from their Deck. `game.start_battle` freezes the Deck in the same transaction and
+  compares a Deck fingerprint taken under the player lock, so a card moved between the
+  snapshot and the freeze can't enter the fight. One open battle per player.
+- **Ending:** `game.commit_battle` does everything in one transaction: spends the
+  cards used (Key cards return to the pool), adds XP, level, Deck slots and currency,
+  grants loot and any lair Key card (skipped, not failed, if it sold out), records the
+  defeat, unfreezes the Deck and closes the battle.
+- **Losing or fleeing a PvE battle:** cards spent stay spent; nothing is gained.
+- **Idle battles:** closed as `expired` (same as fleeing) after `battleIdleMinutes`,
+  lazily when the player returns and by the scheduler every 5 minutes
+  (`admin_battle_expire`).
+- **Equipment:** weapons and gear in the Deck give passive bonuses; the best of each
+  (by total bonus) is equipped automatically. Card effects are validated when a Game
+  Master saves the card, so a bad effect can't break a battle.
+- **Spawns:** roaming spawns are generated from `hash(season, cell, bucket)` with
+  density, bucket length and visibility from the season settings. Inside a habitat the
+  habitat's pool is used; spawns inside exclusion zones are dropped. Day/night uses
+  America/Chicago local time. Weather and events modifiers are not built yet.
+  `spawns_nearby` returns only what is within `spawnVisibleMeters` of the verified
+  location; a beaten spawn disappears for that player.
+- **Randomness:** each battle has a secret seed from `nk.secureRandomBytes`; loot is
+  rolled from a separate stream of the same seed. Clients never see the seed.
+- **Progression:** XP curve `50·(n−1)^1.6`, level cap 20 by default, +1 Deck slot every
+  2 levels; XP shrinks when the player out-levels the monster by more than 2.
+- **iOS:** monsters and lairs show on the map (refreshed every 20 s); the battle screen
+  is SwiftUI for now (SpriteKit art comes with real sprites). A battle left open is
+  reopened at launch.
+- **Admin console:** Monsters (loot tables, monsters), World (habitats, exclusion zones,
+  lairs, as GeoJSON) and Settings pages. Every write is audited.
+
 ## 5. iOS client
 
 - **Architecture:** SwiftUI + `@Observable` view-models per feature, a thin
@@ -621,7 +669,7 @@ monsters) runs **in parallel from Phase 3 on** and is the long pole.
 | 0. Foundations | Monorepo, Docker Compose dev stack, Nakama TS module build, migrations, CI |
 | 1. Identity and map | Sign in with Apple + phone verification, App Attest, location pipeline + speed lock, Mapbox stylized map with avatar |
 | 2. Cards and ledger | Card defs, supply, ledger invariants, Binder/Deck, admin console skeleton (seasons, cards) |
-| 3. Battle (PvE) | Pure battle engine + tests, authoritative match, SpriteKit renderer, monsters/spawns/habitats/exclusions, loot |
+| 3. Battle (PvE) | Pure battle engine + tests, RPC-driven solo battles with atomic commit, battle screen, monsters/spawns/habitats/exclusions/lairs, loot, progression, per-season settings |
 | 4. Challenges | Challenge sessions, encrypted bundles, WKWebView host + bridge, `challenge-sdk`, grader, chains, admin challenge editor, first native showpiece |
 | 5. Social | Proximity proofs (BLE + UWB), parties, nearby list, friends' positions, heat zones, ghost mode, block/report, trading, PvP, remote party card |
 | 6. World | AI NPC service + editor, events scheduler, Partner Portal + TOTP, shops by district |

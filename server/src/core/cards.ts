@@ -1,5 +1,6 @@
 // Card rules that don't need the database. The database enforces the same rules with
 // CHECK constraints (migration 20261221000000); these give callers clear errors first.
+import { parseCardEffect } from './battle/effects';
 import { Codes, rpcError } from './errors';
 
 export const TIERS = ['mythic', 'legendary', 'epic', 'rare', 'common'] as const;
@@ -88,6 +89,8 @@ export function parseCardDefInput(raw: Record<string, unknown>): CardDefInput {
     }
     battleEffect = raw.battleEffect as Record<string, unknown>;
   }
+  // Checked now so a bad effect is caught when it's written, not mid-battle.
+  parseCardEffect(battleEffect, kind);
 
   if (kind === 'key') {
     const number = raw.number;

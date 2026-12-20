@@ -18,16 +18,35 @@ import {
   rpcAdminSeasonSetStatus,
   rpcAdminTopup,
 } from './rpc/admin';
+import {
+  rpcAdminAreaDelete,
+  rpcAdminAreaList,
+  rpcAdminAreaUpsert,
+  rpcAdminBattleExpire,
+  rpcAdminLairDelete,
+  rpcAdminLairList,
+  rpcAdminLairUpsert,
+  rpcAdminLootDelete,
+  rpcAdminLootList,
+  rpcAdminLootUpsert,
+  rpcAdminMonsterDelete,
+  rpcAdminMonsterList,
+  rpcAdminMonsterUpsert,
+  rpcAdminSettingsGet,
+  rpcAdminSettingsSet,
+} from './rpc/adminWorld';
 import { rpcAttestChallenge, rpcAttestRegister } from './rpc/attest';
 import {
   afterAuthenticateApple,
   afterAuthenticateDevice,
   beforeAuthenticateDevice,
 } from './rpc/auth';
+import { rpcBattleAction, rpcBattleGet, rpcBattleStart } from './rpc/battle';
 import { rpcHealthcheck } from './rpc/healthcheck';
 import { rpcInventoryGet, rpcInventoryMove } from './rpc/inventory';
 import { rpcLocationReport } from './rpc/location';
 import { rpcPhoneConfirm, rpcPhoneStart } from './rpc/phone';
+import { rpcSpawnsNearby } from './rpc/spawns';
 
 function InitModule(
   ctx: nkruntime.Context,
@@ -52,6 +71,10 @@ function InitModule(
   initializer.registerRpc('location_report', rpcLocationReport);
   initializer.registerRpc('inventory_get', rpcInventoryGet);
   initializer.registerRpc('inventory_move', rpcInventoryMove);
+  initializer.registerRpc('spawns_nearby', rpcSpawnsNearby);
+  initializer.registerRpc('battle_start', rpcBattleStart);
+  initializer.registerRpc('battle_action', rpcBattleAction);
+  initializer.registerRpc('battle_get', rpcBattleGet);
 
   initializer.registerRpc('admin_create', rpcAdminCreate);
   initializer.registerRpc('admin_me', rpcAdminMe);
@@ -66,6 +89,21 @@ function InitModule(
   initializer.registerRpc('admin_grant', rpcAdminGrant);
   initializer.registerRpc('admin_ledger', rpcAdminLedger);
   initializer.registerRpc('admin_topup', rpcAdminTopup);
+  initializer.registerRpc('admin_settings_get', rpcAdminSettingsGet);
+  initializer.registerRpc('admin_settings_set', rpcAdminSettingsSet);
+  initializer.registerRpc('admin_loot_list', rpcAdminLootList);
+  initializer.registerRpc('admin_loot_upsert', rpcAdminLootUpsert);
+  initializer.registerRpc('admin_loot_delete', rpcAdminLootDelete);
+  initializer.registerRpc('admin_monster_list', rpcAdminMonsterList);
+  initializer.registerRpc('admin_monster_upsert', rpcAdminMonsterUpsert);
+  initializer.registerRpc('admin_monster_delete', rpcAdminMonsterDelete);
+  initializer.registerRpc('admin_area_list', rpcAdminAreaList);
+  initializer.registerRpc('admin_area_upsert', rpcAdminAreaUpsert);
+  initializer.registerRpc('admin_area_delete', rpcAdminAreaDelete);
+  initializer.registerRpc('admin_lair_list', rpcAdminLairList);
+  initializer.registerRpc('admin_lair_upsert', rpcAdminLairUpsert);
+  initializer.registerRpc('admin_lair_delete', rpcAdminLairDelete);
+  initializer.registerRpc('admin_battle_expire', rpcAdminBattleExpire);
 
   logger.info(
     'greed-island modules loaded (v%s, env=%s, sms=%s, attest=%s, devAuth=%s)',
