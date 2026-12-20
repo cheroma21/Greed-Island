@@ -7,6 +7,7 @@ import SwiftUI
 struct GameMapView: View {
     @Environment(AppModel.self) private var model
     @State private var camera: MapCameraPosition = .userLocation(fallback: .region(Self.batonRouge))
+    @State private var showingCards = false
 
     static let batonRouge = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 30.4515, longitude: -91.1871),
@@ -33,6 +34,19 @@ struct GameMapView: View {
             } else if location.authorization == .denied || location.authorization == .restricted {
                 Banner(text: "Location is off. Turn it on in Settings to play.", systemImage: "location.slash")
             }
+        }
+        .overlay(alignment: .bottomLeading) {
+            Button { showingCards = true } label: {
+                Image(systemName: "rectangle.stack.fill")
+                    .font(.title)
+                    .padding(14)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .accessibilityLabel("Binder and Deck")
+            .padding()
+        }
+        .sheet(isPresented: $showingCards) {
+            InventoryView(model: model.inventory)
         }
         .overlay(alignment: .bottomTrailing) {
             Menu {

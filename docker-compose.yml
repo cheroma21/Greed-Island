@@ -96,5 +96,18 @@ services:
       integrity:
         condition: service_healthy
 
+  # Timetabled server jobs (monthly supply top-up). Dev http_key only.
+  scheduler:
+    image: alpine:3.21
+    entrypoint: ['/scheduler/run.sh']
+    environment:
+      NAKAMA_URL: http://nakama:7350
+      NAKAMA_HTTP_KEY: defaulthttpkey
+    volumes:
+      - ./deploy/scheduler:/scheduler:ro
+    depends_on:
+      nakama:
+        condition: service_healthy
+
 volumes:
   pgdata:

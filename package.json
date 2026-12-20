@@ -3,7 +3,8 @@
   "private": true,
   "workspaces": [
     "server",
-    "services/integrity"
+    "services/integrity",
+    "web/admin"
   ],
   "engines": {
     "node": ">=22.12.0"
@@ -24,7 +25,9 @@
     "db:new": "docker compose run --rm migrate new",
     "smoke": "./scripts/smoke.sh",
     "e2e": "node scripts/e2e.mjs",
-    "e2e:strict": "npm run test:live -w services/integrity"
+    "e2e:strict": "npm run test:live -w services/integrity",
+    "test:db": "npm run test:db -w server",
+    "admin:dev": "npm run dev -w web/admin"
   },
   "devDependencies": {
     "prettier": "^3.10.3"

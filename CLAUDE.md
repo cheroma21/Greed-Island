@@ -11,6 +11,8 @@ changing behavior. Keep them in sync with the code when a decision changes.
 - **The server is the authority.** Ownership, combat outcomes, grading and quiz scoring
   happen in `server/`. The iOS app renders server results and never decides them.
 - Every ownership change goes through the ledger in one DB transaction (ARCHITECTURE §3).
+  In practice: call one of the `game.*` PL/pgSQL ledger functions; never write
+  `card_instances`, `stacks` or `supply` from TypeScript.
 
 ## Nakama module constraints (server/)
 
@@ -27,5 +29,6 @@ changing behavior. Keep them in sync with the code when a decision changes.
 ## Checks before committing
 
 `npm run format:check && npm run typecheck && npm run lint && npm test && npm run build`,
-plus `npm run dev:up && npm run smoke` when touching migrations or module registration.
+plus `npm run dev:up && npm run smoke && npm run e2e && npm run test:db` when touching
+migrations, ledger functions or module registration.
 iOS changes are built and tested by CI on macOS (this Linux container can't build Swift).

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// End-to-end check of the Phase 1 server flow against a running local stack
+// End-to-end check of the Phase 1-2 server flow against a running local stack
 // (`npm run dev:up`). Uses only dev-mode features: device auth, console SMS
 // (code 000000) and ATTEST_MODE=off.
 import assert from 'node:assert/strict';
@@ -7,6 +7,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 
 const HOST = process.env.NAKAMA_HOST ?? 'http://127.0.0.1:7350';
 const SERVER_KEY = process.env.NAKAMA_SERVER_KEY ?? 'defaultkey';
+const HTTP_KEY = process.env.NAKAMA_HTTP_KEY ?? 'defaulthttpkey';
 const INTEGRITY = process.env.INTEGRITY_HOST ?? 'http://127.0.0.1:8081';
 
 let step = 0;
@@ -41,6 +42,26 @@ async function rpc(token, id, payload) {
   return { status: res.status, body };
 }
 
+async function serverRpc(id, payload) {
+  const res = await fetch(`${HOST}/v2/rpc/${id}?http_key=${HTTP_KEY}&unwrap`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload ?? {}),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+async function emailLogin(email, password) {
+  return fetch(`${HOST}/v2/account/authenticate/email?create=false`, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Basic ' + Buffer.from(`${SERVER_KEY}:`).toString('base64'),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
 function envelope(body) {
   return { body: JSON.stringify({ ts: Date.now(), nonce: randomUUID(), ...body }) };
 }
@@ -56,7 +77,7 @@ function randomPhone() {
 const BASE = { lat: 30.4515, lng: -91.1871 };
 const north = (m) => ({ lat: BASE.lat + m / 111_195, lng: BASE.lng });
 
-console.log('Phase 1 e2e');
+console.log('Phase 1 e2e: identity and location');
 
 const health = await (await fetch(`${INTEGRITY}/healthz`)).json();
 assert.equal(health.ok, true);
@@ -137,5 +158,131 @@ res = await rpc(token, 'attest_challenge');
 assert.equal(res.status, 200);
 assert.ok(res.body.challenge.length >= 40);
 ok('attest endpoints respond correctly in ATTEST_MODE=off');
+
+console.log('Phase 2 e2e: cards, ledger, Binder and Deck');
+
+const ADMIN = { email: 'e2e-admin@example.com', password: 'e2e-only-password-not-secret' };
+res = await rpc(token, 'admin_create', ADMIN);
+assert.equal(res.status, 403);
+res = await serverRpc('admin_create', ADMIN);
+assert.equal(res.status, 200, JSON.stringify(res.body));
+ok('admin_create works only server-to-server');
+
+let login = await emailLogin('not-an-admin@example.com', ADMIN.password);
+assert.equal(login.status, 403);
+login = await emailLogin(ADMIN.email, ADMIN.password);
+assert.equal(login.status, 200, await login.clone().text());
+const admin = (await login.json()).token;
+res = await rpc(admin, 'admin_me');
+assert.equal(res.body.email, ADMIN.email);
+res = await rpc(token, 'admin_season_list');
+assert.equal(res.status, 403);
+ok('email sign-in is for admins only, and players cannot call admin RPCs');
+
+// Use the running season if there is one (a developer's local data), else start one.
+res = await rpc(admin, 'admin_season_list');
+let season = res.body.seasons.find((s) => s.status === 'live' || s.status === 'post_win');
+if (!season) {
+  res = await rpc(admin, 'admin_season_create', { name: `E2E Season ${randomUUID().slice(0, 6)}` });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  res = await rpc(admin, 'admin_season_set_status', {
+    seasonId: res.body.season.id,
+    status: 'live',
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  season = res.body.season;
+}
+res = await rpc(admin, 'admin_season_set_status', { seasonId: season.id, status: 'draft' });
+assert.equal(res.status, 400);
+ok('a season is running, and status cannot move backwards');
+
+res = await rpc(admin, 'admin_card_list', { seasonId: season.id });
+const used = new Set(res.body.cards.map((c) => c.number));
+const number = [...Array(49).keys()].map((i) => 51 + i).find((n) => !used.has(n));
+assert.ok(number, 'no free Rare number left in the running season');
+res = await rpc(admin, 'admin_card_upsert', {
+  seasonId: season.id,
+  kind: 'key',
+  number,
+  name: `Test Card ${number}`,
+  cap: 1,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const keyCard = res.body.card;
+assert.equal(keyCard.tier, 'rare');
+assert.deepEqual(keyCard.supply, { issued: 0, burned: 0, topups: 0, available: 1 });
+res = await rpc(admin, 'admin_card_upsert', {
+  seasonId: season.id,
+  kind: 'key',
+  number: 5,
+  name: 'Test Card Bad',
+  cap: 0,
+});
+assert.equal(res.status, 400);
+res = await rpc(admin, 'admin_card_upsert', {
+  seasonId: season.id,
+  kind: 'consumable',
+  name: `Test Potion ${randomUUID().slice(0, 4)}`,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const potion = res.body.card;
+ok('admins create Key cards (tier derived, supply row created) and Commons');
+
+const me = (await rpc(token, 'account_get')).body.userId;
+res = await rpc(admin, 'admin_grant', { userId: me, cardId: keyCard.id });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.available, 0);
+const otherId = (await rpc(other, 'account_get')).body.userId;
+res = await rpc(admin, 'admin_grant', { userId: otherId, cardId: keyCard.id });
+assert.equal(res.status, 400);
+assert.match(res.body.message, /no copies/);
+res = await rpc(admin, 'admin_grant', { userId: me, cardId: potion.id, qty: 5 });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+ok('grants respect the cap and map ledger errors to clear messages');
+
+res = await rpc(token, 'inventory_get');
+assert.equal(res.status, 200, JSON.stringify(res.body));
+let inv = res.body;
+const mine = inv.keyCards.find((k) => k.cardId === keyCard.id);
+assert.equal(mine.zone, 'binder');
+assert.equal(inv.commons.find((c) => c.cardId === potion.id).qty, 5);
+assert.ok(!JSON.stringify(inv).includes('available'), 'supply must never reach players');
+ok('inventory_get shows the Binder, without supply numbers');
+
+res = await rpc(token, 'inventory_move', { instanceId: mine.instanceId, zone: 'deck' });
+assert.equal(res.status, 400);
+assert.match(res.body.message, /wrapped/);
+res = await rpc(token, 'inventory_move', envelope({ instanceId: mine.instanceId, zone: 'deck' }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(token, 'inventory_move', envelope({ cardId: potion.id, zone: 'deck', qty: 2 }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+inv = res.body;
+assert.equal(inv.keyCards.find((k) => k.cardId === keyCard.id).zone, 'deck');
+assert.deepEqual(
+  inv.commons.filter((c) => c.cardId === potion.id).map((c) => [c.zone, c.qty]),
+  [
+    ['binder', 3],
+    ['deck', 2],
+  ],
+);
+res = await rpc(token, 'inventory_move', envelope({ cardId: potion.id, zone: 'deck', qty: 50 }));
+assert.equal(res.status, 400);
+ok('inventory_move moves Key cards and Commons into the Deck');
+
+res = await rpc(admin, 'admin_ledger', { userId: me });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.deepEqual(
+  res.body.entries.slice(0, 2).map((e) => [e.op, e.cardId]),
+  [
+    ['grant', potion.id],
+    ['grant', keyCard.id],
+  ],
+);
+ok('the ledger records every grant');
+
+res = await serverRpc('admin_topup', {});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.seasonId, season.id);
+ok('the monthly top-up runs server-to-server');
 
 console.log(`All ${step} checks passed.`);

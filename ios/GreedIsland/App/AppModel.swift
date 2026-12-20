@@ -29,6 +29,7 @@ final class AppModel {
     let client: NakamaClient
     let attestService: AppAttestService
     let location: LocationService
+    let inventory: InventoryModel
 
     init(config: ServerConfig) {
         let client = NakamaClient(config: config)
@@ -36,6 +37,7 @@ final class AppModel {
         self.client = client
         self.attestService = attest
         self.location = LocationService(client: client, signer: attest)
+        self.inventory = InventoryModel(client: client, signer: attest)
     }
 
     /// Chooses the next screen from the server's view of the account.

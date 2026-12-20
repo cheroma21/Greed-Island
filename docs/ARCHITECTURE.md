@@ -88,7 +88,9 @@ The system design for the game described in [GAME_DESIGN.md](GAME_DESIGN.md).
   test/                    unit tests (battle engine, ledger, finale scheduling)
 /services/integrity/       App Attest verifier (Node/TS): X.509 chain, nonce, ECDSA assertions
 /services/npc/             NPC service (TS)
-/web/                      admin console + Partner Portal
+/web/admin/                Game Master console (Vite + React + TS)
+/web/partner/              Partner Portal
+/deploy/                   Nakama config, scheduler (timetabled server jobs)
 /challenge-sdk/            JS library + typings that challenge bundles use to call the
                            native bridge, plus a local dev harness. (No real challenges.)
 /docs/                     this documentation
@@ -128,12 +130,12 @@ tables below are custom, created by migrations and accessed from modules with
 
 | Table | Key columns |
 |---|---|
-| `players` | user_id, season_id, level, xp, hp, mp, currency, deck_slots, ghost_mode, phone_verified, flags |
-| `card_instances` | id, card_def_id, owner_user_id (nullable = in pool), zone (binder/deck), acquired_via (challenge/trade/battle/shop/drop/topup), acquired_at, trade_locked_until |
+| `players` | user_id, season_id, level, xp, hp, mp, currency, deck_slots, deck_frozen, ghost_mode, flags |
+| `card_instances` | id, card_def_id, owner_user_id (null once consumed), zone (binder/deck), acquired_via (challenge/trade/battle/shop/drop/admin/finale), acquired_at, trade_locked_until, consumed_at |
 | `stacks` | user_id, card_def_id, zone, qty. Fungible unlimited Commons, so they don't need one row per copy |
 | `supply` | card_def_id, cap, issued, burned, topups. **Available = cap + topups − issued + burned** |
 | `completions` | user_id, challenge_id, completed_at, party_id, received_card (bool), first_hand (always true) |
-| `ledger` | id, ts, op (grant/burn/transfer/consume/topup/purchase), card_instance_id or (card_def_id, qty), from_user, to_user, ref_type, ref_id. **Append-only** |
+| `ledger` | id, ts, season_id, op (grant/burn/transfer/consume/topup/purchase), card_def_id, card_instance_id, qty, from_user, to_user, via, ref_type, ref_id, actor. **Append-only** (a trigger rejects UPDATE/DELETE) |
 | `parties` | id, leader_user_id, formed_at, formed_at_point, members (with join proof) |
 | `battles` | id, kind (pve/pvp), participants, monster ids, seed, log (jsonb), result, used_items per participant, loot |
 | `trades` | id, a_user, b_user, a_offer, b_offer, state, proximity_proof_id |
@@ -144,6 +146,8 @@ tables below are custom, created by migrations and accessed from modules with
 | `finale_answers` | finale_id, user_id, ordinal, choice, server_received_at, latency_ms, correct |
 | `iap_transactions` | user_id, original_transaction_id, product_id, state |
 | `anticheat_signals`, `review_queue` | per-user risk signals, and items awaiting Game Master review |
+| `admins`, `admin_audit` | Game Master accounts (email), and every admin edit that isn't a ledger row |
+| `topup_runs` | one row per season per month, so the monthly top-up runs once |
 
 ### Invariants (enforced in the `ledger` module, inside one DB transaction each)
 
@@ -167,7 +171,8 @@ Attest assertion** (§7.1) and a fresh location sample where location matters.
 
 - `grantKeyCard(user, cardDef, via, ref)`:
   - Locks the supply row and checks availability.
-  - Picks an unowned instance or creates one.
+  - Creates a new copy in the player's Binder (copies are never reused, so each copy's
+    history is its own).
   - Writes the ledger row.
   - If the card is now sold out, marks its challenge `unavailable`.
 - `consumeKeyCard(instance)`: called by the battle engine. It clears the owner,
@@ -176,9 +181,10 @@ Attest assertion** (§7.1) and a fresh location sample where location matters.
 - `moveZone(user, item, binder|deck)`: checks Deck slots and the frozen flag.
 - `tierCounts(user)`: returns the Deck's tier counts for the pre-battle view. It
   never returns card identities to another player.
-- **Monthly top-up job:** a Nakama cron job, run monthly. For each capped card with
-  `available = 0`, it adds `topups += 5`, writes a ledger row and reopens the
-  challenge.
+- **Monthly top-up job:** the scheduler container calls it (Nakama's JS runtime has
+  no cron). For each capped card with `available = 0`, it adds `topups += 5`, writes a
+  ledger row and reopens the challenge. It runs at most once per season per calendar
+  month (America/Chicago), so the scheduler can call it daily.
 - **99th-card check:** after every Key card grant, if the user now owns 99 distinct
   Key card numbers (#001–#099), it calls `finale.trigger`.
 
@@ -418,6 +424,37 @@ ledger or an `admin_audit` table.
   15 mph speed lock (held 60 s), and records `simulated_location`, `external_accessory`,
   `impossible_travel`, `suspicious_accuracy` and `outside_play_area` signals in
   `game.anticheat_signals`. Signals are never returned to the client.
+
+### 4.13 Phase 2 implementation notes
+
+- **Atomicity:** Nakama's JS runtime has no transaction API, so each ownership change is
+  one call to a PL/pgSQL function (`game.grant_key_card`, `grant_stack`,
+  `consume_key_card`, `consume_stack`, `move_card`, `move_stack`, `set_deck_frozen`,
+  `monthly_topup`), which runs as one statement and so one transaction. Functions raise
+  `GI:<code>` errors (`GI:sold_out`, `GI:deck_full`, ...) that `server/src/core/ledger.ts`
+  maps to RPC errors. Other database errors reach the client only as `internal error`.
+- **Constraints in the schema:** the tier follows the number (CHECK); Key cards need a
+  cap and Commons can't have one; card #100 has cap 1 and is granted only with
+  `via = 'finale'`; `supply` enforces `issued − burned ≤ cap + topups`; a copy has an
+  owner and a zone together or neither; the ledger rejects UPDATE and DELETE. Outside a
+  draft season, card number, tier, kind and slot cost are locked and cards can't be
+  deleted.
+- **Concurrency:** a grant locks the card's `supply` row; every Deck change locks the
+  player's `players` row, so concurrent moves can't overfill the Deck.
+  `server/test-db/` runs these races against real Postgres.
+- **Deck slots:** each Key copy and each Common copy costs its card's `deck_slot_cost`.
+  The default is 12 slots per player; growth with level arrives with progression.
+- **Seasons:** at most one season is `live` or `post_win` at a time. Status only moves
+  forward: draft → live → post_win → archived (draft or live may also be archived).
+- **Admin access:** Game Masters sign in with email and password. Email sign-in is
+  refused unless the address is in `game.admins`, and it never creates accounts. Admin
+  accounts are created with the `admin_create` RPC, callable only with the runtime
+  `http_key`. Season and card edits are written to `game.admin_audit`; grants and
+  top-ups are in the ledger with the acting admin.
+- **Scheduler:** a small container calls `admin_topup` daily with the `http_key`, and
+  once at start so a missed month is caught up.
+- **Player RPCs:** `inventory_get` returns only the caller's own cards and never supply
+  numbers. `inventory_move` takes the attested envelope.
 
 ## 5. iOS client
 

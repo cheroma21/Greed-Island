@@ -44,7 +44,20 @@ declare namespace nkruntime {
     body: string;
   }
 
+  interface AuthResult {
+    userId: string;
+    username: string;
+    created: boolean;
+  }
+
   interface Nakama {
+    /** Creates or signs in an email account. Runs no before/after hooks. */
+    authenticateEmail(
+      email: string,
+      password: string,
+      username?: string,
+      create?: boolean,
+    ): AuthResult;
     sqlQuery(query: string, parameters?: unknown[]): SqlQueryResult;
     sqlExec(query: string, parameters?: unknown[]): SqlExecResult;
     uuidv4(): string;
@@ -85,6 +98,18 @@ declare namespace nkruntime {
     username?: string;
   }
 
+  interface AccountEmail {
+    email?: string;
+    password?: string;
+    vars?: { [key: string]: string };
+  }
+
+  interface AuthenticateEmailRequest {
+    account?: AccountEmail;
+    create?: boolean;
+    username?: string;
+  }
+
   interface AccountApple {
     token?: string;
     vars?: { [key: string]: string };
@@ -119,6 +144,7 @@ declare namespace nkruntime {
   interface Initializer {
     registerRpc(id: string, func: RpcFunction): void;
     registerBeforeAuthenticateDevice(func: BeforeHookFunction<AuthenticateDeviceRequest>): void;
+    registerBeforeAuthenticateEmail(func: BeforeHookFunction<AuthenticateEmailRequest>): void;
     registerAfterAuthenticateDevice(
       func: AfterHookFunction<Session, AuthenticateDeviceRequest>,
     ): void;

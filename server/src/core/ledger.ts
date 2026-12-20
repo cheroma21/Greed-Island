@@ -1,0 +1,67 @@
+// Maps errors raised by the PL/pgSQL ledger functions ('GI:<code>') to RPC errors.
+// Anything else is logged by the caller and reported to the client as a generic error,
+// so database details never leak.
+import { Codes, rpcError, type Code } from './errors';
+
+const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
+  sold_out: { code: Codes.FAILED_PRECONDITION, message: 'no copies of this card are available' },
+  reserved_card: {
+    code: Codes.PERMISSION_DENIED,
+    message: 'this card is only awarded by the finale',
+  },
+  not_key_card: { code: Codes.INVALID_ARGUMENT, message: 'not a Key card' },
+  not_common: { code: Codes.INVALID_ARGUMENT, message: 'not a Common card' },
+  card_not_found: { code: Codes.NOT_FOUND, message: 'card not found' },
+  not_owner: { code: Codes.NOT_FOUND, message: 'you do not own that card' },
+  not_in_deck: { code: Codes.FAILED_PRECONDITION, message: 'that card is not in your Deck' },
+  not_enough: { code: Codes.FAILED_PRECONDITION, message: 'not enough copies' },
+  deck_full: { code: Codes.FAILED_PRECONDITION, message: 'not enough free Deck slots' },
+  deck_frozen: { code: Codes.FAILED_PRECONDITION, message: 'your Deck is frozen for a battle' },
+  bad_zone: { code: Codes.INVALID_ARGUMENT, message: 'zone must be "binder" or "deck"' },
+  bad_qty: { code: Codes.INVALID_ARGUMENT, message: 'qty must be positive' },
+  no_player: { code: Codes.NOT_FOUND, message: 'no player record for this season' },
+  no_current_season: { code: Codes.FAILED_PRECONDITION, message: 'no season is running' },
+  season_not_draft: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'card rules are locked once the season leaves draft',
+  },
+  ledger_append_only: { code: Codes.PERMISSION_DENIED, message: 'the ledger is append-only' },
+};
+
+/** Extracts the GI error code from a database error, if there is one. */
+export function ledgerErrorCode(err: unknown): string | null {
+  const match = /GI:([a-z_]+)/.exec(errMessage(err));
+  return match ? (match[1] ?? null) : null;
+}
+
+/** True for errors from Postgres unique constraints. */
+export function isUniqueViolation(err: unknown): boolean {
+  return /SQLSTATE 23505|duplicate key value/.test(errMessage(err));
+}
+
+function errMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    return String((err as { message: unknown }).message);
+  }
+  return String(err);
+}
+
+/** Converts a database error into an RPC error. Unknown errors become INTERNAL. */
+export function toRpcError(err: unknown): nkruntime.Error {
+  const code = ledgerErrorCode(err);
+  const known = code ? LEDGER_ERRORS[code] : undefined;
+  if (known) return rpcError(known.code, known.message);
+  return rpcError(Codes.INTERNAL, 'internal error');
+}
+
+/** Whether an error already has the shape of an RPC error (thrown by our own code). */
+export function isRpcError(err: unknown): err is nkruntime.Error {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    typeof (err as { code?: unknown }).code === 'number' &&
+    typeof (err as { message?: unknown }).message === 'string' &&
+    !(err instanceof Error)
+  );
+}

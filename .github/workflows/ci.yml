@@ -49,12 +49,14 @@ jobs:
         run: docker compose up -d --wait
       - name: Smoke test
         run: ./scripts/smoke.sh
-      - name: End-to-end (auth, phone, location)
+      - name: End-to-end (auth, phone, location, cards, admin)
         run: node scripts/e2e.mjs
+      - name: Install dependencies
+        run: npm ci
+      - name: Ledger database tests (constraints, concurrency)
+        run: npm run test:db
       - name: End-to-end, strict App Attest (test CA)
-        run: |
-          npm ci
-          npm run e2e:strict
+        run: npm run e2e:strict
       - name: Migrations roll back and re-apply
         run: |
           docker compose run --rm migrate rollback

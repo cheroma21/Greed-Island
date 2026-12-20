@@ -1,0 +1,109 @@
+import { useMemo, useState } from 'react';
+import { AdminApi, sessionTokenStore, type Season } from './api';
+import { ApiContext, useAction, useApi, useLoad } from './hooks';
+import { CardsPage } from './pages/Cards';
+import { LedgerPage } from './pages/Ledger';
+import { PlayersPage } from './pages/Players';
+import { SeasonsPage } from './pages/Seasons';
+
+type Tab = 'seasons' | 'cards' | 'players' | 'ledger';
+
+export function App() {
+  const api = useMemo(() => new AdminApi(sessionTokenStore()), []);
+  const [signedIn, setSignedIn] = useState(api.signedIn);
+
+  return (
+    <ApiContext.Provider value={api}>
+      {signedIn ? (
+        <Console
+          onSignOut={() => {
+            api.logout();
+            setSignedIn(false);
+          }}
+        />
+      ) : (
+        <Login onSignedIn={() => setSignedIn(true)} api={api} />
+      )}
+    </ApiContext.Provider>
+  );
+}
+
+function Login({ api, onSignedIn }: { api: AdminApi; onSignedIn: () => void }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const action = useAction();
+  return (
+    <main className="login">
+      <h1>Game Master sign-in</h1>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void action.run(() => api.login(email, password)).then((ok) => ok && onSignedIn());
+        }}
+      >
+        <label>
+          Email
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </label>
+        <button disabled={action.busy}>Sign in</button>
+        {action.error && <p className="error">{action.error}</p>}
+      </form>
+    </main>
+  );
+}
+
+function Console({ onSignOut }: { onSignOut: () => void }) {
+  const [tab, setTab] = useState<Tab>('seasons');
+  const [seasonId, setSeasonId] = useState<string>('');
+  const api = useApi();
+  const seasons = useLoad(() => api.seasons(), 'seasons');
+  const list = seasons.data ?? [];
+  const selected = list.find((s) => s.id === seasonId) ?? list.find(isCurrent) ?? list[0];
+
+  return (
+    <div className="console">
+      <header>
+        <strong>Greed Island · Game Master</strong>
+        <nav>
+          {(['seasons', 'cards', 'players', 'ledger'] as Tab[]).map((t) => (
+            <button key={t} className={t === tab ? 'active' : ''} onClick={() => setTab(t)}>
+              {t[0]?.toUpperCase() + t.slice(1)}
+            </button>
+          ))}
+        </nav>
+        <label className="season-pick">
+          Season
+          <select value={selected?.id ?? ''} onChange={(e) => setSeasonId(e.target.value)}>
+            {list.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.status})
+              </option>
+            ))}
+          </select>
+        </label>
+        <button onClick={onSignOut}>Sign out</button>
+      </header>
+      {seasons.error && <p className="error">{seasons.error}</p>}
+      <main>
+        {tab === 'seasons' && <SeasonsPage seasons={list} onChange={seasons.reload} />}
+        {tab !== 'seasons' && !selected && <p>Create a season first.</p>}
+        {tab === 'cards' && selected && <CardsPage key={selected.id} season={selected} />}
+        {tab === 'players' && selected && <PlayersPage key={selected.id} season={selected} />}
+        {tab === 'ledger' && selected && <LedgerPage key={selected.id} season={selected} />}
+      </main>
+    </div>
+  );
+}
+
+function isCurrent(s: Season): boolean {
+  return s.status === 'live' || s.status === 'post_win';
+}

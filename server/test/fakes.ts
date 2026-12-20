@@ -44,6 +44,7 @@ export function fakeNakama(overrides: Partial<nkruntime.Nakama> = {}): nkruntime
     base64Encode: notImplemented('base64Encode'),
     base64UrlEncode: notImplemented('base64UrlEncode'),
     httpRequest: notImplemented('httpRequest'),
+    authenticateEmail: notImplemented('authenticateEmail'),
     ...overrides,
   };
 }
