@@ -450,10 +450,15 @@ export function closeExpiredBattles(
   );
   let closed = 0;
   for (const r of users) {
-    const battle = loadActiveBattle(nk, logger, String(r.u));
-    if (battle?.expired) {
-      expireBattle(nk, logger, battle);
-      closed += 1;
+    // One battle that can't be closed must not hold up the others.
+    try {
+      const battle = loadActiveBattle(nk, logger, String(r.u));
+      if (battle?.expired) {
+        expireBattle(nk, logger, battle);
+        closed += 1;
+      }
+    } catch (err) {
+      logger.error('could not expire the battle of %s: %s', String(r.u), String(err));
     }
   }
   return closed;

@@ -56,7 +56,7 @@ The system design for the game described in [GAME_DESIGN.md](GAME_DESIGN.md).
 | Custom challenges | **WKWebView** running downloaded HTML/JS bundles + a native bridge | Unique mini-games per challenge, delivered without App Store updates, never in the binary |
 | Game server | **Nakama** (open source) with **TypeScript runtime modules** | Off-the-shelf realtime, parties, authoritative matches, auth and notifications, with custom logic in TS |
 | Database | **Postgres + PostGIS** | Nakama's own store, plus custom geo tables queried from modules |
-| Bundle storage | S3-compatible object storage, private, signed URLs | Cheap, and access is controlled per request |
+| Bundle storage | Encrypted in Postgres, delivered inside the session response (Phase 4). Move to private object storage with signed URLs if bundles outgrow 4 MB | Nothing to operate, and access is controlled per request either way |
 | NPC AI | Small TS service calling the **Claude API** | Free-form NPC conversation with server-side knowledge sheets |
 | Admin + Partner Portal | TypeScript web app (e.g. Next.js), talking to Nakama's admin RPCs | One codebase for both |
 | Hosting | One small VM or container host for Nakama + NPC service, managed Postgres | Fits the expected scale. Scale vertically first |
@@ -91,8 +91,9 @@ The system design for the game described in [GAME_DESIGN.md](GAME_DESIGN.md).
 /web/admin/                Game Master console (Vite + React + TS)
 /web/partner/              Partner Portal
 /deploy/                   Nakama config, scheduler (timetabled server jobs)
-/challenge-sdk/            JS library + typings that challenge bundles use to call the
-                           native bridge, plus a local dev harness. (No real challenges.)
+/web/challenge-sdk/        JS library + typings that challenge bundles use to call the
+                           native bridge, a mock bridge and the gi-bundle single-file
+                           builder. (No real challenges.)
 /docs/                     this documentation
 ```
 
@@ -503,6 +504,60 @@ ledger or an `admin_audit` table.
   reopened at launch.
 - **Admin console:** Monsters (loot tables, monsters), World (habitats, exclusion zones,
   lairs, as GeoJSON) and Settings pages. Every write is audited.
+
+### 4.15 Phase 4 implementation notes
+
+- **Finding a challenge:** `challenges_here` lists live challenges whose start radius
+  contains the player's *verified* location (at most 10), each with `canStart` and a
+  player-facing reason when it can't start. Locations are never sent: a challenge only
+  appears when the player is standing at it.
+- **Starting:** `challenge_start` (attested) re-checks everything in order: open,
+  on site, not completed, card not sold out, daylight (NOAA sunrise/sunset at the
+  challenge point), group size, bundle ready, no other open session, retry wait.
+  One open session per player; it expires after `time_limit_minutes`.
+- **Grading** (`server/src/core/grader.ts`), kinds:
+  - `answer`: salted SHA-256 of the normalized answer (NFKD, accents stripped,
+    lowercase, punctuation to spaces). The console sends plaintext answers once; the
+    server hashes them with a fresh salt and never returns them. Optional
+    `minSeconds` rejects instant answers without counting an attempt.
+  - `score`: a client-reported score with a minimum. Allowed only up to Rare.
+  - `sequence`: the server generates a per-session sequence (kept in the session's
+    `secret`), sent to the native module to display and graded on the repeat.
+  - `steps`: passing means checking in at every chain step.
+  - Tiered verification (§7.3): Legendary and Mythic need `answer`; Epic can't use
+    `score`. Unknown grader shapes fail closed.
+- **Chains:** `challenge_steps` holds ordered check-in points. `challenge_checkin`
+  (attested) advances one step when the verified location is within that step's
+  radius. Submissions before every step is done don't count as attempts.
+- **Brute force:** `max_attempts` per session, then the session fails and
+  `retry_minutes` must pass before starting again. Giving up (`challenge_abandon`)
+  starts the same wait.
+- **Passing:** `game.complete_challenge` does everything in one transaction: grants
+  the Key card (skipped, not failed, if it sold out meanwhile; the completion still
+  counts), bonus loot, XP, level, Deck slots and currency, records the completion
+  (once per player per challenge) and closes the session.
+- **Bundles:** a bundle is one self-contained HTML file built with `gi-bundle`
+  (`web/challenge-sdk`), which inlines scripts, styles and images and refuses remote
+  resources. The admin console encrypts it in the browser (WebCrypto AES-256-GCM,
+  fresh key) and uploads ciphertext, nonce, key and plaintext SHA-256. The server
+  wraps the key with `CONTENT_KEY` (`nk.aes256Encrypt`) and stores everything in
+  Postgres (4 MB limit). The ciphertext and unwrapped key are returned only inside the
+  session response, to the session's player. `CONTENT_KEY` must be set outside dev.
+- **App host:** the app opens the bundle with CryptoKit, checks the SHA-256 and serves
+  it from memory at `gi-bundle://challenge/index.html` in a `WKWebView` with a
+  non-persistent data store, a content rule list that blocks every load outside the
+  bundle, a Content-Security-Policy allowing only inline code and `data:` assets, and
+  no navigation away. The bundle talks to the app only through the `gi` message
+  handler (`{ v: 1, op, args }`): `info`, `submit`, `checkIn`, `haptic`, `close`.
+  Camera, AR, motion, audio and party messaging are added to the bridge as challenges
+  need them.
+- **Native showpiece:** `echo`, a watch-and-repeat memory game using the `sequence`
+  grader. Native modules are named in `NATIVE_MODULES` (server) with validated config.
+- **Not built yet:** group challenges (need parties and proximity proofs, Phase 5),
+  event gating and partner TOTP (Phase 6), staff test sessions from anywhere.
+- **Admin console:** a Challenges page with bundle upload and a JSON challenge editor;
+  answers go in a separate box and are never shown again. Played challenges can be
+  paused but not deleted.
 
 ## 5. iOS client
 

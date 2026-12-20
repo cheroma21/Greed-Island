@@ -32,6 +32,8 @@ final class AppModel {
     let inventory: InventoryModel
     let spawns: SpawnsModel
     let battle: BattleModel
+    let challenges: ChallengesModel
+    let challenge: ChallengeModel
 
     init(config: ServerConfig) {
         let client = NakamaClient(config: config)
@@ -42,6 +44,8 @@ final class AppModel {
         self.inventory = InventoryModel(client: client, signer: attest)
         self.spawns = SpawnsModel(client: client)
         self.battle = BattleModel(client: client, signer: attest)
+        self.challenges = ChallengesModel(client: client)
+        self.challenge = ChallengeModel(client: client, signer: attest)
     }
 
     /// Chooses the next screen from the server's view of the account.
@@ -113,7 +117,9 @@ final class AppModel {
     func signOut() async {
         location.stop()
         spawns.stop()
+        challenges.stop()
         battle.reset()
+        challenge.reset()
         await client.signOut()
         await attestService.forgetKey()
         phase = .signedOut

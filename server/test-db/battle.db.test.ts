@@ -20,6 +20,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // The fixture battles carry placeholder state; don't leave them for the expiry sweep.
+  await db.query(
+    `UPDATE game.battles SET status = 'expired' WHERE season_id = $1 AND status = 'active'`,
+    [season],
+  );
   await db.end();
 });
 

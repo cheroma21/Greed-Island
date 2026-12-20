@@ -180,6 +180,15 @@ remote players to one battle).
     occurrence.
 - **Nonprofit challenges:** 5 Key cards are in-kind donation challenges with local
   nonprofits. 3 are defined in admin content, and 2 are still to be decided.
+- **Playing a challenge:**
+  - A challenge shows up only when the player is standing at it.
+  - One challenge at a time, with a time limit set per challenge.
+  - Each try has a limited number of attempts. Running out, or giving up, means a wait
+    (set per challenge) before trying again.
+  - Multi-location challenges need a check-in at every stop, in order.
+  - Each challenge can be completed once per player. If its card sells out while the
+    player is solving it, the completion still counts and bonus rewards are still
+    given, but no card.
 
 ## 12. Information: the no-guide rule
 

@@ -10,6 +10,8 @@ struct GameMapView: View {
     @State private var showingCards = false
     @State private var showingBattle = false
     @State private var selected: Selection?
+    @State private var showingChallengeList = false
+    @State private var showingChallenge = false
 
     /// A monster or lair the player tapped, waiting for "Fight".
     enum Selection: Identifiable, Equatable {
@@ -97,6 +99,36 @@ struct GameMapView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            ChallengeButton(
+                count: model.challenges.here.count,
+                openTitle: showingChallenge ? nil : model.challenge.session?.title
+            ) {
+                if model.challenge.isOpen { showingChallenge = true } else { showingChallengeList = true }
+            }
+            .padding(.bottom, 24)
+        }
+        .sheet(isPresented: $showingChallengeList) {
+            ChallengeListSheet(challenges: model.challenges.here) { challenge in
+                showingChallengeList = false
+                showingChallenge = true
+                Task { await model.challenge.start(challengeId: challenge.challengeId) }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .fullScreenCover(isPresented: $showingChallenge) {
+            ChallengeView(model: model.challenge) {
+                showingChallenge = false
+                // Closing mid-session keeps it open to resume; a finished one is cleared.
+                if model.challenge.finalResult != nil || model.challenge.session == nil {
+                    model.challenge.reset()
+                }
+                Task {
+                    await model.challenges.refresh()
+                    await model.inventory.load()
+                }
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             Menu {
                 Button("Recenter") { camera = .userLocation(fallback: .region(Self.batonRouge)) }
@@ -110,11 +142,19 @@ struct GameMapView: View {
             location.requestPermission()
             location.start()
             model.spawns.start()
+            model.challenges.start()
         }
-        .onDisappear { model.spawns.stop() }
+        .onDisappear {
+            model.spawns.stop()
+            model.challenges.stop()
+        }
         .task {
             // Reopen a battle left running when the app was closed.
-            if await model.battle.resume() { showingBattle = true }
+            if await model.battle.resume() {
+                showingBattle = true
+            } else if await model.challenge.resume() {
+                showingChallenge = true
+            }
         }
     }
 }
@@ -191,6 +231,62 @@ private struct EncounterSheet: View {
             .buttonStyle(.borderedProminent)
             .disabled(!enabled)
         if !enabled { Text(hint).font(.footnote).foregroundStyle(.secondary) }
+    }
+}
+
+/// "Challenge here" when the player stands at one, or "Continue" for an open session.
+private struct ChallengeButton: View {
+    let count: Int
+    let openTitle: String?
+    let action: () -> Void
+
+    var body: some View {
+        if openTitle != nil || count > 0 {
+            Button(action: action) {
+                Label(
+                    openTitle.map { "Continue: \($0)" } ?? (count == 1 ? "Challenge here" : "\(count) challenges here"),
+                    systemImage: "sparkles"
+                )
+                .font(.headline)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(.yellow, in: Capsule())
+                .foregroundStyle(.black)
+                .shadow(radius: 6)
+            }
+        }
+    }
+}
+
+/// The challenges at this spot, each with Start or the reason it can't start yet.
+private struct ChallengeListSheet: View {
+    let challenges: [ChallengeSummary]
+    let start: (ChallengeSummary) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List(challenges) { c in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(c.title).font(.headline)
+                    if !c.intro.isEmpty { Text(c.intro).font(.subheadline).foregroundStyle(.secondary) }
+                    HStack(spacing: 12) {
+                        if c.steps > 0 { Label("\(c.steps) stops", systemImage: "map") }
+                        if c.groupMin > 1 { Label("Party of \(c.groupMin)+", systemImage: "person.3") }
+                        if c.daylightOnly { Label("Daylight", systemImage: "sun.max") }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    if c.canStart {
+                        Button("Start") { start(c) }.buttonStyle(.borderedProminent)
+                    } else if let reason = c.reason {
+                        Text(reason).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .navigationTitle("Challenges here")
+            .navigationBarTitleDisplayMode(.inline)
+        }
     }
 }
 
