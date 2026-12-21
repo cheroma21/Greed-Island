@@ -685,7 +685,7 @@ res = await rpc(hunter, 'challenges_here');
 assert.ok(!res.body.challenges.some((c) => [riddle.id, echo.id, chain.id].includes(c.challengeId)));
 ok('played challenges can be paused but not deleted');
 
-console.log('Phase 5 e2e: presence, proximity, friends, ghost, heat, reports, parties');
+console.log('Phase 5 e2e: presence, proximity, friends, ghost, heat, reports, parties, trades');
 
 async function api(token, method, path) {
   const res = await fetch(`${HOST}${path}`, {
@@ -910,5 +910,105 @@ assert.equal(res.body.party.members.length, 1);
 res = await rpc(ana.token, 'party_leave');
 assert.equal(res.body.outcome, 'disbanded');
 ok('members leave; the leader leaving breaks the party up');
+
+// Trades: ana and ben, standing together again.
+await standAt(ana, PLAZA);
+await standAt(ben, east(10));
+const anaTok2 = await tokenOf(ana);
+const benTok2 = await tokenOf(ben);
+await sight(ana, benTok2.token);
+await sight(ben, anaTok2.token);
+res = await rpc(admin, 'admin_card_upsert', {
+  seasonId: season.id,
+  kind: 'trade',
+  name: `Test Trade Card ${randomUUID().slice(0, 4)}`,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const tradeCard = res.body.card;
+const grantToDeck = async (player, cardId, qty) => {
+  let r = await rpc(admin, 'admin_grant', { userId: player.userId, cardId, qty });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  r = await rpc(player.token, 'inventory_move', envelope({ cardId, zone: 'deck', qty }));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+};
+await grantToDeck(ana, tradeCard.id, 1);
+await grantToDeck(ana, potion.id, 2);
+await grantToDeck(ben, tradeCard.id, 2);
+res = await rpc(admin, 'admin_grant', { userId: ben.userId, cardId: challengeCard.id });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const tradedKey = res.body.instanceId;
+res = await rpc(ben.token, 'inventory_move', envelope({ instanceId: tradedKey, zone: 'deck' }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+
+res = await rpc(dan.token, 'trade_open', { userId: ana.userId });
+assert.equal(res.status, 400);
+assert.match(res.body.message, /trade card/);
+res = await rpc(ana.token, 'trade_open', { userId: ben.userId });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+let trade = res.body.trade;
+assert.equal(trade.them.userId, ben.userId);
+assert.equal(trade.together, true);
+res = await rpc(ben.token, 'trade_open', { userId: ana.userId });
+assert.match(res.body.message, /already in a trade/);
+res = await rpc(ana.token, 'trade_offer', {
+  tradeId: trade.tradeId,
+  version: trade.version,
+  offer: { keys: [], commons: [], currency: 50 },
+});
+assert.equal(res.status, 400, 'currency can never be traded');
+res = await rpc(ana.token, 'trade_offer', {
+  tradeId: trade.tradeId,
+  version: trade.version,
+  offer: { commons: [{ cardId: potion.id, qty: 2 }] },
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const v1 = res.body.trade.version;
+res = await rpc(ben.token, 'trade_offer', {
+  tradeId: trade.tradeId,
+  version: v1,
+  offer: { keys: [tradedKey], commons: [{ cardId: tradeCard.id, qty: 2 }] },
+});
+assert.equal(res.status, 400);
+assert.match(res.body.message, /keep one trade card/);
+res = await rpc(ben.token, 'trade_offer', {
+  tradeId: trade.tradeId,
+  version: v1,
+  offer: { keys: [tradedKey] },
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+trade = res.body.trade;
+assert.equal(trade.them.offer.commons[0].qty, 2, 'each side sees the other offer');
+assert.equal(trade.me.offer.keys[0].instanceId, tradedKey);
+ok('two players together open a trade and place Deck items; currency is refused');
+
+res = await rpc(ana.token, 'trade_confirm', envelope({ tradeId: trade.tradeId, version: v1 }));
+assert.equal(res.status, 409, 'confirming a stale version is refused');
+res = await rpc(
+  ana.token,
+  'trade_confirm',
+  envelope({ tradeId: trade.tradeId, version: trade.version }),
+);
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.trade.status, 'open');
+assert.equal(res.body.trade.me.confirmed, true);
+res = await rpc(
+  ben.token,
+  'trade_confirm',
+  envelope({ tradeId: trade.tradeId, version: trade.version }),
+);
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.trade.status, 'completed');
+inv = (await rpc(ana.token, 'inventory_get')).body;
+const received = inv.keyCards.find((k) => k.instanceId === tradedKey);
+assert.equal(received?.zone, 'binder');
+assert.ok(Date.parse(received.tradeLockedUntil) > Date.now() + 23 * 3600_000);
+assert.ok(!inv.commons.some((c) => c.cardId === tradeCard.id), 'ana spent her trade card');
+inv = (await rpc(ben.token, 'inventory_get')).body;
+assert.equal(inv.commons.find((c) => c.cardId === potion.id && c.zone === 'binder')?.qty, 2);
+assert.equal(inv.commons.find((c) => c.cardId === tradeCard.id)?.qty, 1);
+assert.equal((await rpc(ana.token, 'trade_get')).body.trade, null);
+res = await rpc(ana.token, 'trade_get', { tradeId: trade.tradeId });
+assert.equal(res.body.trade.status, 'completed', 'a finished trade can still be read by id');
+ok('both confirm the same version and the swap lands in both Binders at once');
 
 console.log(`All ${step} checks passed.`);

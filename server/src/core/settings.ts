@@ -28,6 +28,10 @@ export interface SeasonSettings {
   partyMaxSize: number;
   /** How long a party invitation stays open. */
   partyInviteMinutes: number;
+  /** An open trade nobody touches closes after this long. */
+  tradeIdleMinutes: number;
+  /** A Key card received in a trade can't be traded again for this long. */
+  tradeLockHours: number;
 }
 
 export const DEFAULT_SETTINGS: SeasonSettings = {
@@ -45,6 +49,8 @@ export const DEFAULT_SETTINGS: SeasonSettings = {
   proofMaxAgeSeconds: 180,
   partyMaxSize: 6,
   partyInviteMinutes: 5,
+  tradeIdleMinutes: 10,
+  tradeLockHours: 24,
 };
 
 const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
@@ -62,6 +68,8 @@ const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
   proofMaxAgeSeconds: [30, 900],
   partyMaxSize: [2, 10],
   partyInviteMinutes: [1, 60],
+  tradeIdleMinutes: [2, 60],
+  tradeLockHours: [1, 168],
 };
 
 /** Merges stored overrides over the defaults, ignoring anything unknown or out of range. */

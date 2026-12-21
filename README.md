@@ -32,7 +32,7 @@ Requirements: Node 22+, Docker. For the iOS app: a Mac with Xcode 16+ and
 npm ci                # install server tooling
 npm run dev:up        # build modules, start Postgres/PostGIS, run migrations, start Nakama
 npm run smoke         # call the healthcheck RPC: expects {"ok":true,...,"db":"ok"}
-npm run e2e           # sign in, verify a phone, locations, cards, admin, battles, challenges, presence and parties (dev mode)
+npm run e2e           # sign in, verify a phone, locations, cards, admin, battles, challenges, presence, parties and trades (dev mode)
 npm run test:db       # ledger, battle and challenge functions against Postgres, incl. concurrency
 npm run e2e:strict    # App Attest end to end with a throwaway CA (restarts the stack)
 npm run dev:logs      # follow Nakama logs

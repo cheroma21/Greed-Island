@@ -17,6 +17,8 @@ const LABELS: Record<keyof Settings, string> = {
   proofMaxAgeSeconds: 'Bluetooth proof lasts (s)',
   partyMaxSize: 'Party size limit',
   partyInviteMinutes: 'Party invite lasts (min)',
+  tradeIdleMinutes: 'Idle trade closes after (min)',
+  tradeLockHours: 'Traded Key card lock (h)',
 };
 
 export function SettingsPage({ season }: { season: Season }) {

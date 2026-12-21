@@ -13,6 +13,7 @@ struct GameMapView: View {
     @State private var showingChallengeList = false
     @State private var showingChallenge = false
     @State private var showingPeople = false
+    @State private var showingTrade = false
 
     /// A monster or lair the player tapped, waiting for "Fight".
     enum Selection: Identifiable, Equatable {
@@ -111,8 +112,23 @@ struct GameMapView: View {
             .padding(.top, 60)
         }
         .sheet(isPresented: $showingPeople) {
-            PeopleView(model: social)
-                .presentationDetents([.medium, .large])
+            PeopleView(model: social) { userId in
+                showingPeople = false
+                showingTrade = true
+                Task { await model.trade.open(with: userId) }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .fullScreenCover(isPresented: $showingTrade) {
+            TradeView(model: model.trade, inventory: model.inventory) {
+                showingTrade = false
+                model.trade.reset()
+                model.trade.startWatching()
+            }
+        }
+        .onChange(of: model.trade.isOpen) { _, open in
+            // Someone opened a trade with you: show it.
+            if open && !showingTrade { showingTrade = true }
         }
         .sheet(isPresented: $showingCards) {
             InventoryView(model: model.inventory)
@@ -181,11 +197,13 @@ struct GameMapView: View {
             model.spawns.start()
             model.challenges.start()
             social.start()
+            model.trade.startWatching()
         }
         .onDisappear {
             model.spawns.stop()
             model.challenges.stop()
             social.stop()
+            model.trade.stopWatching()
         }
         .task {
             // Reopen a battle left running when the app was closed.

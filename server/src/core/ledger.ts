@@ -43,6 +43,18 @@ const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
   party_not_found: { code: Codes.NOT_FOUND, message: 'that party has broken up' },
   no_invite: { code: Codes.FAILED_PRECONDITION, message: 'that invitation has expired' },
   party_full: { code: Codes.FAILED_PRECONDITION, message: 'that party is full' },
+  in_trade: { code: Codes.FAILED_PRECONDITION, message: 'one of you is already in a trade' },
+  trade_closed: { code: Codes.FAILED_PRECONDITION, message: 'that trade is over' },
+  trade_conflict: { code: Codes.ABORTED, message: 'the trade changed: look again and confirm' },
+  empty_trade: { code: Codes.FAILED_PRECONDITION, message: 'add something to the trade first' },
+  no_trade_card: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'both players need a trade card in their Deck',
+  },
+  trade_locked: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'a Key card received in a trade can\u2019t be traded again yet',
+  },
   already_completed: {
     code: Codes.FAILED_PRECONDITION,
     message: 'you have already completed this challenge',

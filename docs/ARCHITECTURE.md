@@ -148,7 +148,7 @@ tables below are custom, created by migrations and accessed from modules with
 | `challenge_assists` | user_id, challenge_id, session_id: a party member rewarded for helping, once per challenge |
 | `battles` | id, kind (pve/pvp), user_id, source (roamer/lair), source_ref, seed (never sent to clients), state (jsonb: combatants, used and spent cards, contribution), actions (jsonb log), version, status (active/victory/defeat/fled/expired), result, expires_at |
 | `spawn_defeats`, `lair_defeats` | which roaming spawns a player has beaten (hidden for them), and lair wins (for respawn timers) |
-| `trades` | id, a_user, b_user, a_offer, b_offer, state, proximity_proof_id |
+| `trades` | id, season_id, a_user, b_user, a_offer, b_offer ({ keys, commons }), a_confirmed, b_confirmed, version, status (open/completed/cancelled/expired), expires_at |
 | friends and blocks | Nakama's own `user_edge` (state 0 friends, 1 invite sent, 2 invite received, 3 blocked), managed through Nakama's friend API |
 | `reports` | id, reporter, target, reason, note, status (open/resolved), resolution, resolved_by |
 | `location_samples` | user_id, ts, point, accuracy, speed, flags (simulated, accessory). Rolling 30-day retention |
@@ -609,6 +609,17 @@ ledger or an `admin_audit` table.
   (rolled per player), once per challenge (`challenge_assists`), in the same
   transaction. Helping is not completing: a member can come back and lead the
   challenge for their own Key card. Solo challenges ignore parties.
+- **Trades:** `trade_open` (proof required; not in ghost mode; the opener needs a
+  trade card in their Deck; one open trade per player, enforced under both players'
+  locks), `trade_offer` (replaces your side, checked against your Deck now, keeping
+  one trade card back; bumps the version and clears both confirmations),
+  `trade_confirm` (attested, names the version you saw; when both have confirmed,
+  the proof is checked again and `game.execute_trade` runs), `trade_cancel` and
+  `trade_get` (your open trade, or a given one in any state). The swap spends one trade
+  card each, moves every offered item into the other player's **Binder**, trade-locks
+  received Key cards for `tradeLockHours` (default 24), writes `transfer` ledger
+  rows, and fails whole if anything left a Deck or a Deck is frozen. An idle trade
+  expires after `tradeIdleMinutes` (default 10). Offers have no currency field.
 
 ## 5. iOS client
 

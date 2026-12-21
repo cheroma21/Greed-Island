@@ -116,6 +116,8 @@ export interface Settings {
   proofMaxAgeSeconds: number;
   partyMaxSize: number;
   partyInviteMinutes: number;
+  tradeIdleMinutes: number;
+  tradeLockHours: number;
 }
 
 export interface SettingsResult {

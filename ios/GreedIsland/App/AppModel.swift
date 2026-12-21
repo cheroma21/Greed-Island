@@ -37,6 +37,7 @@ final class AppModel {
     let challenges: ChallengesModel
     let challenge: ChallengeModel
     let social: SocialModel
+    let trade: TradeModel
 
     init(config: ServerConfig) {
         let client = NakamaClient(config: config)
@@ -50,6 +51,7 @@ final class AppModel {
         self.challenges = ChallengesModel(client: client)
         self.challenge = ChallengeModel(client: client, signer: attest)
         self.social = SocialModel(client: client, signer: attest)
+        self.trade = TradeModel(client: client, signer: attest)
     }
 
     /// Chooses the next screen from the server's view of the account.
@@ -126,6 +128,7 @@ final class AppModel {
         battle.reset()
         challenge.reset()
         social.reset()
+        trade.reset()
         await client.signOut()
         await attestService.forgetKey()
         phase = .signedOut

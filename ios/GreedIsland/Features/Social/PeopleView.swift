@@ -3,6 +3,8 @@ import SwiftUI
 /// Players next to you, friends and requests, ghost mode, and block/report.
 struct PeopleView: View {
     @Bindable var model: SocialModel
+    /// Opens a trade with a player proven next to you.
+    var trade: (String) -> Void = { _ in }
     @State private var addName = ""
     @State private var reporting: ReportTarget?
 
@@ -56,7 +58,8 @@ struct PeopleView: View {
                     ForEach(model.nearby) { player in
                         NearbyRow(
                             player: player,
-                            invite: canInvite(player) ? { Task { await model.invite(userId: player.userId) } } : nil
+                            invite: canInvite(player) ? { Task { await model.invite(userId: player.userId) } } : nil,
+                            trade: player.together && !model.ghost ? { trade(player.userId) } : nil
                         )
                             .contextMenu { actions(userId: player.userId, username: player.username, isFriend: player.friend) }
                             .swipeActions { swipe(userId: player.userId, username: player.username) }
@@ -203,6 +206,7 @@ struct PeopleView: View {
 private struct NearbyRow: View {
     let player: NearbyPlayer
     let invite: (() -> Void)?
+    let trade: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -218,6 +222,11 @@ private struct NearbyRow: View {
                 HStack {
                     Label("Together", systemImage: "checkmark.seal.fill").font(.caption).foregroundStyle(.green)
                     Spacer()
+                    if let trade {
+                        Button("Trade", action: trade)
+                            .font(.caption)
+                            .buttonStyle(.bordered)
+                    }
                     if let invite {
                         Button("Invite to party", action: invite)
                             .font(.caption)

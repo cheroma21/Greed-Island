@@ -81,6 +81,13 @@ import {
   rpcPartyKick,
   rpcPartyLeave,
 } from './rpc/parties';
+import {
+  rpcTradeCancel,
+  rpcTradeConfirm,
+  rpcTradeGet,
+  rpcTradeOffer,
+  rpcTradeOpen,
+} from './rpc/trades';
 import { rpcSpawnsNearby } from './rpc/spawns';
 
 function InitModule(
@@ -164,6 +171,11 @@ function InitModule(
   initializer.registerRpc('party_decline', rpcPartyDecline);
   initializer.registerRpc('party_leave', rpcPartyLeave);
   initializer.registerRpc('party_kick', rpcPartyKick);
+  initializer.registerRpc('trade_get', rpcTradeGet);
+  initializer.registerRpc('trade_open', rpcTradeOpen);
+  initializer.registerRpc('trade_offer', rpcTradeOffer);
+  initializer.registerRpc('trade_confirm', rpcTradeConfirm);
+  initializer.registerRpc('trade_cancel', rpcTradeCancel);
   initializer.registerRpc('admin_report_list', rpcAdminReportList);
   initializer.registerRpc('admin_report_resolve', rpcAdminReportResolve);
 
