@@ -4,6 +4,7 @@ import { nextInt, seedRng } from './battle/rng';
 import { Codes, rpcError } from './errors';
 import { inBox, PLAY_AREA } from './geo';
 import { rollLoot, type LootTable, type MonsterRank } from './loot';
+import { groupBlocker, SOLO, type GroupFacts } from './parties';
 import { deckSlotsForLevel, levelForXp } from './progression';
 import type { SeasonSettings } from './settings';
 
@@ -165,6 +166,9 @@ export interface StartFacts {
   daylightOnly: boolean;
   daylight: boolean;
   groupMin: number;
+  groupMax: number;
+  /** The caller's party at the challenge; absent means playing alone. */
+  group?: GroupFacts;
   completed: boolean;
   /** Copies left of its Key card, or null for no Key card. */
   available: number | null;
@@ -182,7 +186,8 @@ export function startBlocker(f: StartFacts): string | null {
   if (f.completed) return 'you have already completed this challenge';
   if (f.available !== null && f.available <= 0) return 'every copy of this card has been claimed';
   if (f.daylightOnly && !f.daylight) return 'this challenge is only open in daylight';
-  if (f.groupMin > 1) return `this challenge needs a party of ${f.groupMin}; parties arrive soon`;
+  const group = groupBlocker(f.groupMin, f.groupMax, f.group ?? SOLO);
+  if (group) return group;
   if (f.delivery === 'web' && !f.hasBundle) return 'this challenge is not ready yet';
   if (f.activeSession) return 'finish your current challenge first';
   if (f.retryInSeconds > 0) {

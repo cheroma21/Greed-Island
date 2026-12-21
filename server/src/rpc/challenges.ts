@@ -2,7 +2,12 @@
 // steps, submit for grading. Locations, graders and bundle keys never leave the server
 // except as described in docs/ARCHITECTURE.md §4.3.
 import { parseUuid } from '../core/cards';
-import { challengeRewards, startBlocker, type ChallengeStatus } from '../core/challenges';
+import {
+  challengeRewards,
+  startBlocker,
+  type ChallengeRewards,
+  type ChallengeStatus,
+} from '../core/challenges';
 import { configFromContext } from '../core/config';
 import { Codes, rpcError } from '../core/errors';
 import {
@@ -14,11 +19,14 @@ import {
   type Grader,
 } from '../core/grader';
 import type { LootTable } from '../core/loot';
+import { SOLO, takesParty, type GroupFacts } from '../core/parties';
+import type { SeasonSettings } from '../core/settings';
 import { isDaylight } from '../core/sun';
 import { readAttestedRequest } from './attest';
 import { noteKeyCardCount } from './cards';
 import { requireVerifiedAccount } from './context';
 import { currentSeasonId, withDb } from './db';
+import { membersWithLeader, partyOf, type Party } from './parties';
 import { loadSettings, requireFreshLocation } from './world';
 
 const POINT = 'ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography';
@@ -39,6 +47,10 @@ interface ChallengeRow {
   radiusM: number;
   daylightOnly: boolean;
   groupMin: number;
+  groupMax: number;
+  /** The start point. Server-side only: never put in a response. */
+  lat: number;
+  lng: number;
   timeLimitMinutes: number;
   maxAttempts: number;
   retryMinutes: number;
@@ -56,7 +68,8 @@ const CHALLENGE_COLUMNS = `
     ELSE s.cap + s.topups - s.issued + s.burned END AS available,
   c.bundle_id::text AS bundle_id, c.native_module, c.native_config::text AS native_config,
   ST_Distance(c.point, ${POINT})::float8 AS distance_m, c.radius_m, c.daylight_only,
-  c.group_min, c.time_limit_minutes, c.max_attempts, c.retry_minutes, c.grader::text AS grader,
+  c.group_min, c.group_max, ST_Y(c.point::geometry) AS lat, ST_X(c.point::geometry) AS lng,
+  c.time_limit_minutes, c.max_attempts, c.retry_minutes, c.grader::text AS grader,
   (SELECT count(*)::int FROM game.challenge_steps x WHERE x.challenge_id = c.id) AS steps,
   c.xp, c.currency_min, c.currency_max, c.loot_table_id::text AS loot_table_id
   FROM game.challenges c
@@ -80,6 +93,9 @@ function toChallenge(r: nkruntime.SqlQueryResult[number]): ChallengeRow {
     radiusM: Number(r.radius_m),
     daylightOnly: r.daylight_only === true,
     groupMin: Number(r.group_min),
+    groupMax: Number(r.group_max),
+    lat: Number(r.lat),
+    lng: Number(r.lng),
     timeLimitMinutes: Number(r.time_limit_minutes),
     maxAttempts: Number(r.max_attempts),
     retryMinutes: Number(r.retry_minutes),
@@ -125,6 +141,23 @@ function hasActiveSession(nk: nkruntime.Nakama, userId: string): boolean {
   );
 }
 
+/** The caller's party at this challenge: who of it is here, together with the leader. */
+function groupAt(
+  nk: nkruntime.Nakama,
+  userId: string,
+  party: Party | null,
+  c: ChallengeRow,
+  settings: SeasonSettings,
+): { facts: GroupFacts; helpers: string[] } {
+  if (!party) return { facts: SOLO, helpers: [] };
+  const isLeader = party.leaderId === userId;
+  const helpers =
+    isLeader && c.groupMax > 1
+      ? membersWithLeader(nk, party, settings, { lat: c.lat, lng: c.lng, radiusM: c.radiusM })
+      : [];
+  return { facts: { inParty: true, isLeader, present: 1 + helpers.length }, helpers };
+}
+
 /**
  * Live challenges whose start area contains the player's verified location. Nothing
  * is said about challenges anywhere else.
@@ -144,6 +177,7 @@ export function rpcChallengesHere(
   const result = withDb(logger, 'challenges here', () => {
     expireSessions(nk, userId);
     const active = hasActiveSession(nk, userId);
+    const party = partyOf(nk, userId, seasonId);
     const rows = nk
       .sqlQuery(
         `SELECT ${CHALLENGE_COLUMNS}
@@ -157,6 +191,7 @@ export function rpcChallengesHere(
       const blocker = startBlocker({
         ...c,
         ...p,
+        group: groupAt(nk, userId, party, c, settings).facts,
         daylight: isDaylight(now, here),
         hasBundle: c.bundleId !== null,
         activeSession: active,
@@ -167,6 +202,7 @@ export function rpcChallengesHere(
         intro: c.intro,
         delivery: c.delivery,
         groupMin: c.groupMin,
+        groupMax: c.groupMax,
         steps: c.steps,
         daylightOnly: c.daylightOnly,
         completed: p.completed,
@@ -180,6 +216,8 @@ export function rpcChallengesHere(
 
 interface SessionRow {
   id: string;
+  userId: string;
+  participants: string[];
   challengeId: string;
   seasonId: string;
   status: string;
@@ -192,7 +230,8 @@ interface SessionRow {
 
 function loadSession(nk: nkruntime.Nakama, userId: string, sessionId: string): SessionRow {
   const r = nk.sqlQuery(
-    `SELECT id::text AS id, challenge_id::text AS challenge_id, season_id::text AS season_id,
+    `SELECT id::text AS id, user_id::text AS user_id, array_to_string(participants, ',') AS participants,
+            challenge_id::text AS challenge_id, season_id::text AS season_id,
             status, attempts, steps_done, secret::text AS secret,
             (extract(epoch FROM started_at) * 1000)::float8 AS started_ms,
             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS expires_at,
@@ -209,6 +248,10 @@ function loadSession(nk: nkruntime.Nakama, userId: string, sessionId: string): S
     throw rpcError(Codes.FAILED_PRECONDITION, 'this challenge session is over');
   return {
     id: String(r.id),
+    userId: String(r.user_id),
+    participants: String(r.participants ?? '')
+      .split(',')
+      .filter((x) => x.length > 0),
     challengeId: String(r.challenge_id),
     seasonId: String(r.season_id),
     status: String(r.status),
@@ -296,9 +339,12 @@ export function rpcChallengeStart(
     expireSessions(nk, userId);
     const c = loadChallenge(nk, challengeId, here);
     const p = playerFacts(nk, userId, c);
+    const party = partyOf(nk, userId, seasonId);
+    const group = groupAt(nk, userId, party, c, settings);
     const blocker = startBlocker({
       ...c,
       ...p,
+      group: group.facts,
       daylight: isDaylight(Date.now(), here),
       hasBundle: c.bundleId !== null,
       activeSession: hasActiveSession(nk, userId),
@@ -308,13 +354,25 @@ export function rpcChallengeStart(
 
     nk.sqlExec('SELECT game.ensure_player($1, $2)', [userId, seasonId]);
     const secret = sessionSecret(c.grader, (lo, hi) => randomInt(nk, lo, hi));
+    // A group session records who was there; helpers are rewarded from this list only.
+    const withParty = party !== null && takesParty(c.groupMax, group.facts);
     let row;
     try {
       row = nk.sqlQuery(
-        `INSERT INTO game.challenge_sessions (challenge_id, season_id, user_id, secret, expires_at)
-         VALUES ($1, $2, $3, $4::jsonb, now() + make_interval(mins => $5))
+        `INSERT INTO game.challenge_sessions
+           (challenge_id, season_id, user_id, secret, expires_at, party_id, participants)
+         VALUES ($1, $2, $3, $4::jsonb, now() + make_interval(mins => $5), $6::uuid,
+                 string_to_array($7, ',')::uuid[])
          RETURNING id::text AS id`,
-        [c.id, seasonId, userId, JSON.stringify(secret), c.timeLimitMinutes],
+        [
+          c.id,
+          seasonId,
+          userId,
+          JSON.stringify(secret),
+          c.timeLimitMinutes,
+          withParty ? party.partyId : null,
+          [userId, ...(withParty ? group.helpers : [])].join(','),
+        ],
       )[0];
     } catch (err) {
       if (/challenge_sessions_one_active/.test(String((err as { message?: unknown }).message))) {
@@ -467,23 +525,65 @@ export function rpcChallengeSubmit(
       playerLevel: Number(player?.level ?? 1),
       settings,
     });
+    const assists = helperRewards(nk, s, c, settings);
     const committed = nk.sqlQuery('SELECT game.complete_challenge($1, $2::jsonb)::text AS r', [
       s.id,
-      JSON.stringify(rewards),
+      JSON.stringify({ ...rewards, assists }),
     ])[0];
     const final = JSON.parse(String(committed?.r)) as typeof rewards & {
       cardId: string | null;
       keyGranted: string | null;
       distinctOwned: number | null;
+      assistsRewarded: string[];
     };
     if (final.distinctOwned !== null) noteKeyCardCount(logger, final.distinctOwned);
     return {
       outcome: 'passed',
       attemptsLeft: c.maxAttempts - s.attempts,
       rewards: describe(nk, final),
+      helpersRewarded: final.assistsRewarded.length,
     };
   });
   return JSON.stringify(out);
+}
+
+/**
+ * Bonus loot and XP for the party members who were there when the session started.
+ * Each roll is seeded by session and player; the ledger skips anyone already rewarded
+ * for this challenge.
+ */
+function helperRewards(
+  nk: nkruntime.Nakama,
+  s: SessionRow,
+  c: ChallengeRow,
+  settings: SeasonSettings,
+): (ChallengeRewards & { userId: string })[] {
+  const helpers = s.participants.filter((id) => id !== s.userId);
+  if (helpers.length === 0) return [];
+  const loot = c.lootTableId ? loadLootTable(nk, c.lootTableId) : null;
+  const players = new Map(
+    nk
+      .sqlQuery(
+        `SELECT user_id::text AS id, level, xp::float8 AS xp FROM game.players
+         WHERE season_id = $1 AND user_id = ANY(string_to_array($2, ',')::uuid[])`,
+        [s.seasonId, helpers.join(',')],
+      )
+      .map((r) => [String(r.id), { level: Number(r.level), xp: Number(r.xp) }]),
+  );
+  return helpers.map((id) => ({
+    userId: id,
+    ...challengeRewards({
+      sessionId: `${s.id}|${id}`,
+      tier: c.tier,
+      xp: c.xp,
+      currencyMin: c.currencyMin,
+      currencyMax: c.currencyMax,
+      loot,
+      playerXp: players.get(id)?.xp ?? 0,
+      playerLevel: players.get(id)?.level ?? 1,
+      settings,
+    }),
+  }));
 }
 
 function loadLootTable(nk: nkruntime.Nakama, id: string): LootTable | null {

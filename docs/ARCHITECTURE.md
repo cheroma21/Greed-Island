@@ -144,7 +144,8 @@ tables below are custom, created by migrations and accessed from modules with
 | `supply` | card_def_id, cap, issued, burned, topups. **Available = cap + topups − issued + burned** |
 | `completions` | user_id, challenge_id, completed_at, party_id, received_card (bool), first_hand (always true) |
 | `ledger` | id, ts, season_id, op (grant/burn/transfer/consume/topup/purchase), card_def_id, card_instance_id, qty, from_user, to_user, via, ref_type, ref_id, actor. **Append-only** (a trigger rejects UPDATE/DELETE) |
-| `parties` | id, leader_user_id, formed_at, formed_at_point, members (with join proof) |
+| `parties`, `party_members`, `party_invites` | party (season, leader), members (one party per player), invitations with an expiry |
+| `challenge_assists` | user_id, challenge_id, session_id: a party member rewarded for helping, once per challenge |
 | `battles` | id, kind (pve/pvp), user_id, source (roamer/lair), source_ref, seed (never sent to clients), state (jsonb: combatants, used and spent cards, contribution), actions (jsonb log), version, status (active/victory/defeat/fled/expired), result, expires_at |
 | `spawn_defeats`, `lair_defeats` | which roaming spawns a player has beaten (hidden for them), and lair wins (for respawn timers) |
 | `trades` | id, a_user, b_user, a_offer, b_offer, state, proximity_proof_id |
@@ -556,8 +557,7 @@ ledger or an `admin_audit` table.
   need them.
 - **Native showpiece:** `echo`, a watch-and-repeat memory game using the `sequence`
   grader. Native modules are named in `NATIVE_MODULES` (server) with validated config.
-- **Not built yet:** group challenges (need parties and proximity proofs, Phase 5),
-  event gating and partner TOTP (Phase 6), staff test sessions from anywhere.
+- **Not built yet:** event gating and partner TOTP (Phase 6), staff test sessions from anywhere.
 - **Admin console:** a Challenges page with bundle upload and a JSON challenge editor;
   answers go in a separate box and are never shown again. Played challenges can be
   paused but not deleted.
@@ -592,6 +592,23 @@ ledger or an `admin_audit` table.
 - **Reports:** `report_player` (20 per day per reporter) feeds the console's Reports
   page, where a Game Master resolves each one with a note (audited).
 - **Ghost:** `ghost_set`; the value is in `account_get` and survives seasons.
+- **Parties:** `party_invite` (needs a proof with the invitee; starts a party with the
+  caller as leader if needed), `party_join` (needs a proof with whoever invited),
+  `party_decline`, `party_leave` (the leader leaving disbands it), `party_kick`, and
+  `party_get` (members, whether each is with you now, open invitations, and the
+  leader's running group challenge). Size is capped by `partyMaxSize` (default 6);
+  `game.party_join` locks the party row so simultaneous joins can't overfill it.
+  Membership lasts until someone leaves; proofs are checked again whenever the party
+  does something together. Party members see each other on the map like friends.
+- **Group challenges:** only the leader starts one. The party members counted are
+  those whose verified location is inside the start area **and** who are proven
+  together with the leader; there must be between `group_min` and `group_max` of them,
+  leader included. They are stored in the session's `participants`. The leader plays
+  on their phone and receives the Key card and completion. On a pass,
+  `game.complete_challenge` also gives each participant bonus loot, XP and currency
+  (rolled per player), once per challenge (`challenge_assists`), in the same
+  transaction. Helping is not completing: a member can come back and lead the
+  challenge for their own Key card. Solo challenges ignore parties.
 
 ## 5. iOS client
 

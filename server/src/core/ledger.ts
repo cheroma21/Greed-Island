@@ -39,6 +39,10 @@ const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
   bad_outcome: { code: Codes.INVALID_ARGUMENT, message: 'unknown battle outcome' },
   session_not_found: { code: Codes.NOT_FOUND, message: 'challenge session not found' },
   session_closed: { code: Codes.FAILED_PRECONDITION, message: 'this challenge session is over' },
+  in_party: { code: Codes.FAILED_PRECONDITION, message: 'leave your current party first' },
+  party_not_found: { code: Codes.NOT_FOUND, message: 'that party has broken up' },
+  no_invite: { code: Codes.FAILED_PRECONDITION, message: 'that invitation has expired' },
+  party_full: { code: Codes.FAILED_PRECONDITION, message: 'that party is full' },
   already_completed: {
     code: Codes.FAILED_PRECONDITION,
     message: 'you have already completed this challenge',

@@ -71,7 +71,7 @@ final class AppModel {
         do {
             let account = try await client.rpc("account_get", payload: EmptyPayload(), as: AccountResponse.self)
             phase = Self.phase(for: account)
-            social.applyAccount(ghost: account.ghost ?? false)
+            social.applyAccount(userId: account.userId, ghost: account.ghost ?? false)
         } catch let error as NakamaError where error.isUnauthenticated {
             phase = .signedOut
         } catch {

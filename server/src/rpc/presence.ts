@@ -260,7 +260,7 @@ export function rpcGhostSet(
   return JSON.stringify({ ghost });
 }
 
-/** Where friends are (exact positions), unless they are in ghost mode. */
+/** Where friends and party members are (exact positions), unless they are in ghost mode. */
 export function rpcFriendsPositions(
   ctx: nkruntime.Context,
   logger: nkruntime.Logger,
@@ -271,15 +271,25 @@ export function rpcFriendsPositions(
   const friends = withDb(logger, 'friends positions', () =>
     nk
       .sqlQuery(
-        `SELECT u.id::text AS id, u.username,
+        `WITH mates AS (
+           SELECT destination_id AS id FROM public.user_edge WHERE source_id = $1 AND state = 0
+           UNION
+           SELECT m2.user_id FROM game.party_members m1
+           JOIN game.party_members m2 ON m2.party_id = m1.party_id AND m2.user_id <> $1
+           WHERE m1.user_id = $1
+         )
+         SELECT u.id::text AS id, u.username,
                 ST_Y(ls.last_point::geometry) AS lat, ST_X(ls.last_point::geometry) AS lng,
                 ${iso('ls.last_ts')} AS ts
-         FROM public.user_edge e
-         JOIN public.users u ON u.id = e.destination_id
+         FROM mates
+         JOIN public.users u ON u.id = mates.id
          JOIN game.accounts a ON a.user_id = u.id
          JOIN game.location_state ls ON ls.user_id = u.id
-         WHERE e.source_id = $1 AND e.state = 0 AND NOT a.ghost
+         WHERE NOT a.ghost
            AND ls.last_ts > now() - interval '${FRIEND_POSITION_MAX_AGE}'
+           AND NOT EXISTS (SELECT 1 FROM public.user_edge b WHERE b.state = 3
+                           AND ((b.source_id = $1 AND b.destination_id = u.id)
+                             OR (b.source_id = u.id AND b.destination_id = $1)))
          ORDER BY u.username`,
         [userId],
       )

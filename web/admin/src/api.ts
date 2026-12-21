@@ -114,6 +114,8 @@ export interface Settings {
   battleIdleMinutes: number;
   proximityMeters: number;
   proofMaxAgeSeconds: number;
+  partyMaxSize: number;
+  partyInviteMinutes: number;
 }
 
 export interface SettingsResult {

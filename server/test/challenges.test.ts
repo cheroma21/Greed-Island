@@ -219,6 +219,7 @@ const open: StartFacts = {
   daylightOnly: false,
   daylight: true,
   groupMin: 1,
+  groupMax: 1,
   completed: false,
   available: 3,
   hasBundle: true,
@@ -239,7 +240,7 @@ describe('startBlocker', () => {
     expect(startBlocker({ ...open, completed: true })).toMatch(/already completed/);
     expect(startBlocker({ ...open, available: 0 })).toMatch(/claimed/);
     expect(startBlocker({ ...open, daylightOnly: true, daylight: false })).toMatch(/daylight/);
-    expect(startBlocker({ ...open, groupMin: 3 })).toMatch(/party of 3/);
+    expect(startBlocker({ ...open, groupMin: 3, groupMax: 4 })).toMatch(/party of 3/);
     expect(startBlocker({ ...open, hasBundle: false })).toMatch(/not ready/);
     expect(startBlocker({ ...open, activeSession: true })).toMatch(/current challenge/);
     expect(startBlocker({ ...open, retryInSeconds: 61 })).toBe('try again in 2 min');

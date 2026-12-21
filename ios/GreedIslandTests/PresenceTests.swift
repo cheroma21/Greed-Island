@@ -18,7 +18,7 @@ final class PresenceTests: XCTestCase {
         )
     }
 
-    private func json(_ object: Any) -> Data { try! JSONSerialization.data(withJSONObject: object) }
+    private func json(_ object: [String: Any]) -> Data { try! JSONSerialization.data(withJSONObject: object) }
 
     // MARK: Sighting buffer
 
@@ -210,5 +210,69 @@ final class PresenceTests: XCTestCase {
         StubURLProtocol.handler = { _ in (200, self.json(["nearby": []])) }
         let second = await service.report()
         XCTAssertEqual(second, [], "the kept sighting is sent on the next try")
+    }
+
+    // MARK: Parties
+
+    static let partyJSON: [String: Any] = [
+        "party": [
+            "partyId": "p1", "leaderId": "u1", "maxSize": 6,
+            "members": [
+                ["userId": "u1", "username": "test-me", "level": 2, "leader": true, "together": true, "reason": NSNull()],
+                ["userId": "u2", "username": "test-ben", "level": 1, "leader": false, "together": false,
+                 "reason": "a location is out of date: keep the map open"],
+            ],
+            "invited": [["userId": "u3", "username": "test-cal"]],
+            "challenge": ["title": "Test Group", "expiresAt": "2027-01-01T00:00:00Z"],
+        ],
+        "invites": [],
+    ]
+
+    func testDecodesPartyState() throws {
+        let state = try JSONDecoder().decode(PartyState.self, from: json(Self.partyJSON))
+        let party = try XCTUnwrap(state.party)
+        XCTAssertEqual(party.members.map(\.leader), [true, false])
+        XCTAssertEqual(party.invited.map(\.username), ["test-cal"])
+        XCTAssertEqual(party.challenge?.title, "Test Group")
+        XCTAssertFalse(party.isFull)
+        let none = try JSONDecoder().decode(PartyState.self, from: json([
+            "party": NSNull(),
+            "invites": [["partyId": "p9", "invitedBy": "test-ana", "leader": "test-ana", "size": 2,
+                         "expiresAt": "2027-01-01T00:00:00Z"]],
+            "outcome": "disbanded",
+        ]))
+        XCTAssertNil(none.party)
+        XCTAssertEqual(none.invites.first?.size, 2)
+    }
+
+    @MainActor
+    func testInviteShowsThePartyAndWhoLeadsIt() async throws {
+        StubURLProtocol.handler = { _ in (200, self.json(Self.partyJSON)) }
+        let model = SocialModel(client: client(), signer: NoSigner())
+        model.applyAccount(userId: "u1", ghost: false)
+        XCTAssertTrue(model.canInvite, "anyone can start a party")
+        await model.invite(userId: "u3")
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.isLeader)
+        XCTAssertEqual(model.party?.members.count, 2)
+        let request = try XCTUnwrap(StubURLProtocol.requests.first)
+        XCTAssertEqual(request.url?.path, "/v2/rpc/party_invite")
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String]
+        XCTAssertEqual(body, ["userId": "u3"])
+
+        model.applyAccount(userId: "u2", ghost: false)
+        XCTAssertFalse(model.isLeader)
+        XCTAssertFalse(model.canInvite, "members can't invite")
+    }
+
+    @MainActor
+    func testAPartyRefusalIsShown() async {
+        StubURLProtocol.handler = { _ in
+            (400, self.json(["code": 9, "message": "your phones haven\u{2019}t found each other: keep both apps open, side by side"]))
+        }
+        let model = SocialModel(client: client(), signer: NoSigner())
+        await model.invite(userId: "u9")
+        XCTAssertEqual(model.errorMessage?.hasPrefix("your phones"), true)
+        XCTAssertNil(model.party)
     }
 }

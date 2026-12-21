@@ -164,3 +164,56 @@ struct SightingBuffer: Equatable, Sendable {
         }
     }
 }
+
+// MARK: Parties
+
+/// `party_get` and every party action reply with this.
+struct PartyState: Decodable, Equatable, Sendable {
+    let party: Party?
+    let invites: [PartyInvite]
+}
+
+struct Party: Decodable, Equatable, Sendable {
+    struct Member: Decodable, Equatable, Identifiable, Sendable {
+        let userId: String
+        let username: String
+        let level: Int
+        let leader: Bool
+        /// Proven next to you right now (always true for yourself).
+        let together: Bool
+        let reason: String?
+
+        var id: String { userId }
+    }
+
+    struct Invited: Decodable, Equatable, Identifiable, Sendable {
+        let userId: String
+        let username: String
+        var id: String { userId }
+    }
+
+    /// The leader's open group challenge, if you are taking part.
+    struct ActiveChallenge: Decodable, Equatable, Sendable {
+        let title: String
+        let expiresAt: String
+    }
+
+    let partyId: String
+    let leaderId: String
+    let maxSize: Int
+    let members: [Member]
+    let invited: [Invited]
+    let challenge: ActiveChallenge?
+
+    var isFull: Bool { members.count + invited.count >= maxSize }
+}
+
+struct PartyInvite: Decodable, Equatable, Identifiable, Sendable {
+    let partyId: String
+    let invitedBy: String
+    let leader: String
+    let size: Int
+    let expiresAt: String
+
+    var id: String { partyId }
+}

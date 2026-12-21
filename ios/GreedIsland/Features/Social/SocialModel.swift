@@ -12,6 +12,9 @@ final class SocialModel {
     private(set) var positions: [FriendPosition] = []
     private(set) var heat: HeatZones?
     private(set) var ghost = false
+    private(set) var party: Party?
+    private(set) var partyInvites: [PartyInvite] = []
+    private(set) var userId: String?
     var errorMessage: String?
     var notice: String?
 
@@ -35,8 +38,13 @@ final class SocialModel {
     var invited: [Friend] { friends.filter { $0.state == .invited } }
     var blocked: [Friend] { friends.filter { $0.state == .blocked } }
 
+    var isLeader: Bool { party != nil && party?.leaderId == userId }
+    /// Anyone can start a party by inviting; inside one only the leader invites.
+    var canInvite: Bool { party.map { isLeader && !$0.isFull } ?? true }
+
     /// Set from the account on launch, so the toggle shows the server's value.
-    func applyAccount(ghost: Bool) {
+    func applyAccount(userId: String, ghost: Bool) {
+        self.userId = userId
         self.ghost = ghost
     }
 
@@ -68,6 +76,9 @@ final class SocialModel {
         positions = []
         heat = nil
         ghost = false
+        party = nil
+        partyInvites = []
+        userId = nil
         errorMessage = nil
         notice = nil
         ticks = 0
@@ -81,6 +92,7 @@ final class SocialModel {
         } else {
             await refreshNearby()
         }
+        await refreshParty()
         if ticks % 3 == 0 { await refreshMapLayers() }
         ticks += 1
     }
@@ -108,6 +120,48 @@ final class SocialModel {
         await perform {
             self.friends = try await self.client.rest("GET", path: "/v2/friend", as: FriendList.self).friends ?? []
         }
+    }
+
+    // MARK: Parties
+
+    func refreshParty() async {
+        if let state = try? await client.rpc("party_get", payload: EmptyPayload(), as: PartyState.self) {
+            apply(state)
+        }
+    }
+
+    /// Invites a player proven next to you; starts a party with you as leader if needed.
+    func invite(userId: String) async {
+        await partyCall("party_invite", ["userId": userId])
+        if errorMessage == nil { notice = "Invitation sent." }
+    }
+
+    func join(partyId: String) async {
+        await partyCall("party_join", ["partyId": partyId])
+    }
+
+    func decline(partyId: String) async {
+        await partyCall("party_decline", ["partyId": partyId])
+    }
+
+    func leaveParty() async {
+        await partyCall("party_leave", [String: String]())
+    }
+
+    /// The leader removes a member or cancels an invitation.
+    func kick(userId: String) async {
+        await partyCall("party_kick", ["userId": userId])
+    }
+
+    private func partyCall(_ id: String, _ payload: [String: String]) async {
+        await perform {
+            self.apply(try await self.client.rpc(id, payload: payload, as: PartyState.self))
+        }
+    }
+
+    private func apply(_ state: PartyState) {
+        party = state.party
+        partyInvites = state.invites
     }
 
     // MARK: Friends (Nakama's own API)

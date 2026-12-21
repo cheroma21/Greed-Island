@@ -97,8 +97,8 @@ struct GameMapView: View {
                 Image(systemName: social.ghost ? "eye.slash.circle.fill" : "person.2.circle.fill")
                     .font(.largeTitle)
                     .overlay(alignment: .topTrailing) {
-                        if !social.nearby.isEmpty || !social.requests.isEmpty {
-                            Text("\(social.nearby.count + social.requests.count)")
+                        if !social.nearby.isEmpty || !social.requests.isEmpty || !social.partyInvites.isEmpty {
+                            Text("\(social.nearby.count + social.requests.count + social.partyInvites.count)")
                                 .font(.caption2.bold())
                                 .padding(4)
                                 .background(.red, in: Circle())

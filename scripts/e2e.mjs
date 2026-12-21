@@ -685,7 +685,7 @@ res = await rpc(hunter, 'challenges_here');
 assert.ok(!res.body.challenges.some((c) => [riddle.id, echo.id, chain.id].includes(c.challengeId)));
 ok('played challenges can be paused but not deleted');
 
-console.log('Phase 5 e2e: presence, proximity, friends, ghost, heat, reports');
+console.log('Phase 5 e2e: presence, proximity, friends, ghost, heat, reports, parties');
 
 async function api(token, method, path) {
   const res = await fetch(`${HOST}${path}`, {
@@ -829,5 +829,86 @@ assert.equal(res.status, 404);
 res = await rpc(ana.token, 'admin_report_list', {});
 assert.equal(res.status, 403);
 ok('blocking hides players from each other; reports reach the review queue');
+
+// Parties: ana (leader) and ben were just proven together; cal blocked ana.
+res = await rpc(ana.token, 'party_invite', { userId: cal.userId });
+assert.equal(res.status, 400);
+const dan = await newPlayer();
+await standAt(dan, east(5));
+res = await rpc(ana.token, 'party_invite', { userId: dan.userId });
+assert.equal(res.status, 400, 'no proof, no invite');
+assert.match(res.body.message, /phones|in person/);
+res = await rpc(ana.token, 'party_invite', { userId: ben.userId });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.party.leaderId, ana.userId);
+assert.deepEqual(
+  res.body.party.invited.map((i) => i.userId),
+  [ben.userId],
+);
+res = await rpc(ben.token, 'party_get');
+const invite = res.body.invites[0];
+assert.equal(invite?.size, 1, JSON.stringify(res.body));
+res = await rpc(ben.token, 'party_join', { partyId: invite.partyId });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.party.members.length, 2);
+assert.equal(res.body.party.members.find((m) => m.userId === ana.userId)?.together, true);
+res = await rpc(ben.token, 'party_invite', { userId: dan.userId });
+assert.equal(res.status, 400);
+assert.match(res.body.message, /leader/);
+res = await rpc(ben.token, 'party_join', { partyId: invite.partyId });
+assert.equal(res.status, 400, 'an invitation is used once');
+ok('parties form in person: invites need a proof, and only the leader invites');
+
+res = await rpc(admin, 'admin_challenge_upsert', {
+  ...challengeBase,
+  ...PLAZA,
+  title: 'E2E Group',
+  delivery: 'native',
+  nativeModule: 'echo',
+  groupMin: 2,
+  groupMax: 3,
+  xp: 10,
+  currencyMin: 5,
+  currencyMax: 5,
+  grader: { kind: 'sequence', length: 4, symbols: 4 },
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const group = res.body.challenge;
+const groupHere = async (player) =>
+  (await rpc(player.token, 'challenges_here')).body.challenges.find(
+    (c) => c.challengeId === group.id,
+  );
+assert.match((await groupHere(dan)).reason, /party of 2/);
+assert.match((await groupHere(ben)).reason, /leader/);
+const benBefore = (await rpc(ben.token, 'inventory_get')).body;
+assert.equal((await groupHere(ana)).canStart, true, JSON.stringify(await groupHere(ana)));
+res = await rpc(ana.token, 'challenge_start', envelope({ challengeId: group.id }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const groupSession = res.body;
+res = await rpc(ben.token, 'party_get');
+assert.equal(res.body.party.challenge?.title, 'E2E Group');
+res = await rpc(
+  ana.token,
+  'challenge_submit',
+  envelope({
+    sessionId: groupSession.sessionId,
+    submission: { sequence: groupSession.grader.sequence },
+  }),
+);
+assert.equal(res.body.outcome, 'passed', JSON.stringify(res.body));
+assert.equal(res.body.helpersRewarded, 1);
+const benAfter = (await rpc(ben.token, 'inventory_get')).body;
+assert.equal(benAfter.currency, benBefore.currency + 5, 'the helper got their bonus');
+assert.equal((await groupHere(ben)).completed, false, 'helping is not completing');
+ok('the party leader starts a group challenge; members there are rewarded as helpers');
+
+res = await rpc(ben.token, 'party_leave');
+assert.equal(res.body.outcome, 'left');
+assert.equal(res.body.party, null);
+res = await rpc(ana.token, 'party_get');
+assert.equal(res.body.party.members.length, 1);
+res = await rpc(ana.token, 'party_leave');
+assert.equal(res.body.outcome, 'disbanded');
+ok('members leave; the leader leaving breaks the party up');
 
 console.log(`All ${step} checks passed.`);

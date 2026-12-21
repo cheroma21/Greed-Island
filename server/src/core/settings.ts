@@ -24,6 +24,10 @@ export interface SeasonSettings {
   proximityMeters: number;
   /** A BLE sighting proves proximity for this long. */
   proofMaxAgeSeconds: number;
+  /** Most players in one party (events can still ask for bigger groups). */
+  partyMaxSize: number;
+  /** How long a party invitation stays open. */
+  partyInviteMinutes: number;
 }
 
 export const DEFAULT_SETTINGS: SeasonSettings = {
@@ -39,6 +43,8 @@ export const DEFAULT_SETTINGS: SeasonSettings = {
   battleIdleMinutes: 10,
   proximityMeters: 50,
   proofMaxAgeSeconds: 180,
+  partyMaxSize: 6,
+  partyInviteMinutes: 5,
 };
 
 const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
@@ -54,6 +60,8 @@ const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
   battleIdleMinutes: [1, 120],
   proximityMeters: [10, 200],
   proofMaxAgeSeconds: [30, 900],
+  partyMaxSize: [2, 10],
+  partyInviteMinutes: [1, 60],
 };
 
 /** Merges stored overrides over the defaults, ignoring anything unknown or out of range. */

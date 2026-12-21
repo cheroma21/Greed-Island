@@ -73,6 +73,14 @@ import {
   rpcProximityToken,
   rpcReportPlayer,
 } from './rpc/presence';
+import {
+  rpcPartyDecline,
+  rpcPartyGet,
+  rpcPartyInvite,
+  rpcPartyJoin,
+  rpcPartyKick,
+  rpcPartyLeave,
+} from './rpc/parties';
 import { rpcSpawnsNearby } from './rpc/spawns';
 
 function InitModule(
@@ -150,6 +158,12 @@ function InitModule(
   initializer.registerRpc('friends_positions', rpcFriendsPositions);
   initializer.registerRpc('heat_zones', rpcHeatZones);
   initializer.registerRpc('report_player', rpcReportPlayer);
+  initializer.registerRpc('party_get', rpcPartyGet);
+  initializer.registerRpc('party_invite', rpcPartyInvite);
+  initializer.registerRpc('party_join', rpcPartyJoin);
+  initializer.registerRpc('party_decline', rpcPartyDecline);
+  initializer.registerRpc('party_leave', rpcPartyLeave);
+  initializer.registerRpc('party_kick', rpcPartyKick);
   initializer.registerRpc('admin_report_list', rpcAdminReportList);
   initializer.registerRpc('admin_report_resolve', rpcAdminReportResolve);
 

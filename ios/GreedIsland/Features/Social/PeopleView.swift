@@ -23,6 +23,30 @@ struct PeopleView: View {
                     Text("In ghost mode friends can't see you on the map, nobody nearby can find you, and nobody can challenge you to a battle.")
                 }
 
+                if !model.partyInvites.isEmpty {
+                    Section("Party invitations") {
+                        ForEach(model.partyInvites) { inv in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("\(inv.invitedBy) invited you to \(inv.leader)\u{2019}s party (\(inv.size) so far)")
+                                HStack {
+                                    Button("Join") { Task { await model.join(partyId: inv.partyId) } }
+                                        .buttonStyle(.borderedProminent)
+                                    Button("No thanks") { Task { await model.decline(partyId: inv.partyId) } }
+                                        .buttonStyle(.bordered)
+                                }
+                                Text("Stay next to them: joining needs your phones to find each other.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
+                if let party = model.party {
+                    PartySection(party: party, me: model.userId, isLeader: model.isLeader,
+                                 kick: { id in Task { await model.kick(userId: id) } },
+                                 leave: { Task { await model.leaveParty() } })
+                }
+
                 Section {
                     radioStatus
                     if model.nearby.isEmpty {
@@ -30,7 +54,10 @@ struct PeopleView: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(model.nearby) { player in
-                        NearbyRow(player: player)
+                        NearbyRow(
+                            player: player,
+                            invite: canInvite(player) ? { Task { await model.invite(userId: player.userId) } } : nil
+                        )
                             .contextMenu { actions(userId: player.userId, username: player.username, isFriend: player.friend) }
                             .swipeActions { swipe(userId: player.userId, username: player.username) }
                     }
@@ -116,6 +143,13 @@ struct PeopleView: View {
         }
     }
 
+    private func canInvite(_ player: NearbyPlayer) -> Bool {
+        guard player.together, model.canInvite else { return false }
+        let inParty = model.party?.members.contains { $0.userId == player.userId } ?? false
+        let invited = model.party?.invited.contains { $0.userId == player.userId } ?? false
+        return !inParty && !invited
+    }
+
     private func sendRequest() {
         let name = addName
         addName = ""
@@ -168,6 +202,7 @@ struct PeopleView: View {
 
 private struct NearbyRow: View {
     let player: NearbyPlayer
+    let invite: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -180,12 +215,74 @@ private struct NearbyRow: View {
                 Text("Lv \(player.level)").foregroundStyle(.secondary)
             }
             if player.together {
-                Label("Together", systemImage: "checkmark.seal.fill").font(.caption).foregroundStyle(.green)
+                HStack {
+                    Label("Together", systemImage: "checkmark.seal.fill").font(.caption).foregroundStyle(.green)
+                    Spacer()
+                    if let invite {
+                        Button("Invite to party", action: invite)
+                            .font(.caption)
+                            .buttonStyle(.bordered)
+                    }
+                }
             } else if let reason = player.reason {
                 Text(reason).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct PartySection: View {
+    let party: Party
+    let me: String?
+    let isLeader: Bool
+    let kick: (String) -> Void
+    let leave: () -> Void
+
+    var body: some View {
+        Section {
+            if let challenge = party.challenge {
+                Label("Playing: \(challenge.title)", systemImage: "sparkles")
+                    .foregroundStyle(.orange)
+            }
+            ForEach(party.members) { m in
+                HStack {
+                    if m.leader {
+                        Image(systemName: "crown.fill").foregroundStyle(.yellow).accessibilityLabel("Leader")
+                    }
+                    Text(m.userId == me ? "\(m.username) (you)" : m.username)
+                    Spacer()
+                    Text("Lv \(m.level)").foregroundStyle(.secondary)
+                    if m.userId != me {
+                        Image(systemName: m.together ? "checkmark.seal.fill" : "location.slash")
+                            .foregroundStyle(m.together ? .green : .secondary)
+                            .accessibilityLabel(m.together ? "With you" : (m.reason ?? "Not with you"))
+                    }
+                }
+                .swipeActions {
+                    if isLeader && m.userId != me {
+                        Button("Remove", role: .destructive) { kick(m.userId) }
+                    }
+                }
+            }
+            ForEach(party.invited) { i in
+                HStack {
+                    Text(i.username).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("Invited").font(.caption).foregroundStyle(.secondary)
+                }
+                .swipeActions {
+                    if isLeader { Button("Cancel", role: .destructive) { kick(i.userId) } }
+                }
+            }
+            Button(isLeader ? "Break up party" : "Leave party", role: .destructive, action: leave)
+        } header: {
+            Text("Your party (\(party.members.count)/\(party.maxSize))")
+        } footer: {
+            Text(isLeader
+                 ? "You lead: you start group challenges and receive their Key card. Members with you get bonus loot. Invite players standing next to you."
+                 : "The leader starts group challenges. Stay with them to share the bonus loot.")
+        }
     }
 }
 

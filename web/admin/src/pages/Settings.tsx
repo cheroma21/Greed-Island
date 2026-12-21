@@ -15,6 +15,8 @@ const LABELS: Record<keyof Settings, string> = {
   battleIdleMinutes: 'Idle battle closes after (min)',
   proximityMeters: 'Together in person within (m)',
   proofMaxAgeSeconds: 'Bluetooth proof lasts (s)',
+  partyMaxSize: 'Party size limit',
+  partyInviteMinutes: 'Party invite lasts (min)',
 };
 
 export function SettingsPage({ season }: { season: Season }) {

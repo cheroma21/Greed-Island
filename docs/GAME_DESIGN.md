@@ -110,7 +110,13 @@ remote players to one battle).
 ## 7. Parties
 
 - **Size:** 2–6 players. Special events and certain hard challenges require 10.
-- **Forming:** parties form **in person only**, proven by device proximity.
+- **Forming:** parties form **in person only**, proven by device proximity. The
+  person who forms the party is its leader and the only one who can invite. If the
+  leader leaves, the party breaks up.
+- **Group challenges:** the leader starts them, with enough members standing at the
+  challenge with them. The leader receives the Key card. Every member there gets
+  bonus loot, the first time they help with that challenge. Helping doesn't count as
+  completing it: a member can come back and lead it for their own Key card.
 - **Remote party card:** adds up to **2 remote players** to **one battle**.
   - A player can use it at most **3 times per day**.
   - Remote players join battles only, never challenges.
