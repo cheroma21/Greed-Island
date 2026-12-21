@@ -18,7 +18,14 @@ import type {
 } from './effects';
 
 export type Side = 'players' | 'monsters';
-export type Outcome = 'victory' | 'defeat' | 'fled';
+/**
+ * Outcomes are from the 'players' side's point of view. In PvP the challenger is on the
+ * 'players' side and the challenged player on the 'monsters' side; battleView() turns
+ * this around for whoever is looking.
+ */
+export type Outcome = 'victory' | 'defeat' | 'fled' | 'draw';
+/** PvE: people against monsters. PvP: two people; the round limit ends in a draw. */
+export type BattleMode = 'pve' | 'pvp';
 
 /** A usable card in a player's frozen Deck snapshot. */
 export interface DeckCard {
@@ -39,6 +46,8 @@ export interface Equipment {
   cardId: string;
   name: string;
   passive: Passive;
+  /** A Key card copy (ref is its instance id) rather than a Common. */
+  key?: boolean;
 }
 
 export interface CombatantSetup {
@@ -52,7 +61,7 @@ export interface CombatantSetup {
   deck?: DeckCard[];
   equipment?: Equipment[];
   abilities?: MonsterAbility[];
-  /** Bosses set this false: nobody can flee from a fight they are in. */
+  /** Bosses and PvP opponents set this false: nobody can flee from a fight they are in. */
   allowsFlee?: boolean;
 }
 
@@ -91,6 +100,8 @@ export interface Contribution {
 
 export interface BattleState {
   v: 1;
+  /** Absent in battles stored before PvP existed: those are PvE. */
+  mode?: BattleMode;
   rng: RngState;
   round: number;
   queue: string[];
@@ -141,7 +152,10 @@ export type BattleEvent =
 
 export class ActionError extends Error {}
 
-/** A fight that runs this many rounds ends in defeat, so no battle stays open forever. */
+/**
+ * A fight that runs this many rounds ends (PvE: in defeat; PvP: in a draw), so no battle
+ * stays open forever.
+ */
 export const MAX_ROUNDS = 60;
 export const BASIC_ATTACK_POWER = 10;
 const CRIT_CHANCE = 0.05;
@@ -209,7 +223,11 @@ function bump(map: Record<string, Record<string, number>>, actor: string, ref: s
 export function startBattle(
   seed: string,
   setups: CombatantSetup[],
+  mode: BattleMode = 'pve',
 ): { state: BattleState; events: BattleEvent[] } {
+  if (mode === 'pvp' && !setups.every((s) => s.userId)) {
+    throw new ActionError('a PvP battle is between people');
+  }
   if (!setups.some((s) => s.side === 'players') || !setups.some((s) => s.side === 'monsters')) {
     throw new ActionError('a battle needs both sides');
   }
@@ -243,6 +261,7 @@ export function startBattle(
   });
   const state: BattleState = {
     v: 1,
+    mode,
     rng: seedRng(seed),
     round: 0,
     queue: [],
@@ -529,7 +548,7 @@ function attemptFlee(state: BattleState, actor: Combatant, events: BattleEvent[]
 function checkOutcome(state: BattleState): Outcome | null {
   const players = state.combatants.filter((c) => c.side === 'players');
   const monsters = state.combatants.filter((c) => c.side === 'monsters');
-  if (monsters.every((m) => !m.alive)) return 'victory';
+  if (monsters.every((m) => !active(m))) return 'victory';
   if (players.every((p) => !active(p)))
     return players.some((p) => p.fled && p.alive) ? 'fled' : 'defeat';
   return null;
@@ -557,7 +576,8 @@ function advance(state: BattleState, events: BattleEvent[]): void {
     const outcome = checkOutcome(state);
     if (outcome) return finish(state, outcome, events);
     if (state.queue.length === 0) {
-      if (state.round >= MAX_ROUNDS) return finish(state, 'defeat', events);
+      if (state.round >= MAX_ROUNDS)
+        return finish(state, state.mode === 'pvp' ? 'draw' : 'defeat', events);
       state.round += 1;
       events.push({ type: 'round', round: state.round });
       state.queue = buildQueue(state);
@@ -576,7 +596,8 @@ function advance(state: BattleState, events: BattleEvent[]): void {
       events.push({ type: 'stunned', actor: c.id });
       continue;
     }
-    if (c.side === 'players') {
+    // Anyone a person controls waits for their input; the rest are monsters.
+    if (c.userId) {
       state.awaiting = c.id;
       return;
     }

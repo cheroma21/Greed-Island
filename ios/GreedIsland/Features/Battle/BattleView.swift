@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The battle screen: monsters on top, the player's status and log in the middle, and
-/// the command menu (Attack, Cards, Defend, Flee) at the bottom.
+/// The battle screen: monsters (or the PvP opponent) on top, allies and the player's
+/// status and log in the middle, and the command menu (Attack, Cards, Defend, Flee) at
+/// the bottom. While someone else takes their turn it shows whose turn it is.
 struct BattleView: View {
     @Bindable var model: BattleModel
     let onClose: () -> Void
@@ -20,6 +21,10 @@ struct BattleView: View {
                 }
                 .frame(maxHeight: .infinity)
 
+                if !state.allies.isEmpty {
+                    AlliesRow(allies: state.allies)
+                }
+
                 BattleLog(lines: model.log)
                     .frame(height: 140)
 
@@ -28,6 +33,9 @@ struct BattleView: View {
                 }
                 if let error = model.errorMessage {
                     Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal)
+                }
+                if model.result == nil, let who = state.waitingOn {
+                    WaitingBanner(name: who, deadline: model.turnDeadline)
                 }
                 if let result = model.result {
                     ResultPanel(result: result, onClose: onClose)
@@ -51,7 +59,13 @@ struct BattleView: View {
                 .frame(maxHeight: .infinity)
             }
         }
-        .background(LinearGradient(colors: [.indigo.opacity(0.35), .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+        .background(LinearGradient(
+            colors: [(model.state?.isPvP == true ? Color.red : .indigo).opacity(0.35), .black.opacity(0.85)],
+            startPoint: .top,
+            endPoint: .bottom
+        ))
+        .onAppear { model.startPolling() }
+        .onDisappear { model.stopPolling() }
         .foregroundStyle(.white)
         .sheet(isPresented: $pickingCard) {
             if let state = model.state {
@@ -79,7 +93,7 @@ private struct EnemyRow: View {
             ForEach(state.combatants.filter(\.isMonster)) { enemy in
                 Button { onPick(enemy) } label: {
                     VStack(spacing: 6) {
-                        MonsterSprite(name: enemy.name, alive: enemy.active)
+                        MonsterSprite(name: enemy.name, alive: enemy.active, person: state.isPvP)
                         Text("\(enemy.name) · Lv \(enemy.level)").font(.caption.bold())
                         HPBar(fraction: enemy.hpFraction).frame(width: 90)
                         StatusIcons(statuses: enemy.statuses)
@@ -103,11 +117,12 @@ private struct EnemyRow: View {
 private struct MonsterSprite: View {
     let name: String
     let alive: Bool
+    var person = false
 
     var body: some View {
         // Stable across launches (hashValue is randomized per process).
         let hue = Double(name.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 360 }) / 360
-        Image(systemName: "pawprint.circle.fill")
+        Image(systemName: person ? "person.crop.circle.fill" : "pawprint.circle.fill")
             .resizable()
             .scaledToFit()
             .frame(width: 84, height: 84)
@@ -115,6 +130,55 @@ private struct MonsterSprite: View {
             .opacity(alive ? 1 : 0.25)
             .scaleEffect(alive ? 1 : 0.8)
             .animation(.easeOut(duration: 0.4), value: alive)
+    }
+}
+
+/// Party members and remote friends fighting alongside you.
+private struct AlliesRow: View {
+    let allies: [BattleState.Combatant]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
+                ForEach(allies) { ally in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(ally.name) · Lv \(ally.level)").font(.caption.bold())
+                        HPBar(fraction: ally.hpFraction).frame(width: 80)
+                        if ally.fled {
+                            Text("Fled").font(.caption2).foregroundStyle(.secondary)
+                        } else if !ally.alive {
+                            Text("Knocked out").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    .opacity(ally.active ? 1 : 0.5)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(ally.name), \(ally.hp) of \(ally.maxHp) HP")
+                }
+            }
+            .padding(.horizontal)
+        }
+        .padding(.bottom, 6)
+    }
+}
+
+/// "Waiting for Ana… 32 s": someone else's turn, with the time they have left.
+private struct WaitingBanner: View {
+    let name: String
+    let deadline: Date?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack {
+                ProgressView().tint(.white)
+                Text("Waiting for \(name)\u{2026}")
+                if let deadline {
+                    let left = max(0, Int(deadline.timeIntervalSince(context.date).rounded()))
+                    Text("\(left) s").monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            .font(.footnote)
+            .padding(.top, 4)
+        }
     }
 }
 
@@ -272,7 +336,9 @@ private struct ResultPanel: View {
         VStack(spacing: 10) {
             Text(BattleEvent.outcomeTitle(result.outcome)).font(.title.bold())
             if result.won {
-                Text("+\(result.xp) XP · +\(result.currency) coins").font(.headline)
+                if result.xp > 0 || result.currency > 0 {
+                    Text("+\(result.xp) XP · +\(result.currency) coins").font(.headline)
+                }
                 if result.levelUp { Text("Level up! You are now level \(result.level).").foregroundStyle(.yellow) }
                 if let key = result.keyCard {
                     Label("\(key.label) \(key.name)", systemImage: "sparkles").font(.headline).foregroundStyle(.yellow)
@@ -280,6 +346,16 @@ private struct ResultPanel: View {
                 ForEach(result.loot, id: \.cardId) { loot in
                     Text("\(loot.name) ×\(loot.qty)").font(.subheadline)
                 }
+            }
+            if let won = result.wonItem {
+                Label("You took \(won.name) from your opponent.", systemImage: "hand.raised.fill")
+                    .font(.headline)
+                    .foregroundStyle(.yellow)
+            }
+            if let lost = result.lostItem {
+                Label("You handed over \(lost.name).", systemImage: "hand.raised")
+                    .font(.headline)
+                    .foregroundStyle(.orange)
             }
             if !result.spent.isEmpty {
                 Text("Used up: " + result.spent.map { "\($0.name) ×\($0.qty)" }.joined(separator: ", "))

@@ -32,6 +32,10 @@ export function rpcInventoryMove(
   const { body } = readAttestedRequest(ctx, logger, nk, userId, payload);
   const seasonId = currentSeasonId(nk, logger);
   const zone = parseZone(body.zone);
+  // A PvP challenge that lapsed unanswered still holds the Deck until it is closed.
+  withDb(logger, 'expire pvp challenges', () => {
+    nk.sqlQuery('SELECT game.expire_pvp_challenges($1)', [userId]);
+  });
 
   if (body.instanceId !== undefined) {
     const instanceId = parseUuid(body.instanceId, 'instanceId');

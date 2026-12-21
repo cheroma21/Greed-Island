@@ -89,8 +89,17 @@ remote players to one battle).
   - Every spell, item and monster has an original name.
 - **Opponents:** monsters on the map, or other players.
 - **PvP:** players must be physically near each other, and both must consent.
+  - Challenging freezes both Decks until the challenge is answered or lapses. The
+    challenged player sees only how many cards of each tier the challenger carries.
+  - Nobody can flee a duel. A duel that reaches the round limit is a draw.
+  - The same two players can't fight again (or re-challenge after a refusal) for a
+    while.
+  - A turn not taken in time counts as Defend, in any battle with more than one
+    person.
 - **Losing a PvP battle:** **one random item from the items the loser used in that
-  battle** goes to the winner.
+  battle** goes to the winner. Equipment carried into the fight counts as used. A
+  draw moves nothing.
+  - PvP pays no XP, currency or bonus loot, so friends can't farm each other.
   - Stronger cards bring higher risk.
   - Key cards used in the fight were consumed (see §3), so they are never in the
     steal pool.
@@ -100,8 +109,11 @@ remote players to one battle).
   again after its respawn time. Level cap, Deck slot growth and spawn density are
   per-season settings.
 - **Party battles:**
-  - Every losing member loses one of their own used items.
+  - The leader starts them; members standing there with the leader fight too.
+  - Against another party (PvP), every losing member loses one of their own used
+    items. Against monsters, nobody loses an item.
   - The party leader, the person who formed the party, receives the Key card reward.
+  - Every member who didn't flee gets XP and currency for a win.
 - **Bonus loot:** every win (battle or challenge) generates bonus loot.
   - Stronger opponents drop more items, and better ones.
   - Loot is handed out randomly, weighted by contribution: damage dealt, healing done
@@ -120,6 +132,8 @@ remote players to one battle).
 - **Remote party card:** adds up to **2 remote players** to **one battle**.
   - A player can use it at most **3 times per day**.
   - Remote players join battles only, never challenges.
+  - A friend first offers to join that leader's next battle; nobody is pulled in
+    remotely without saying yes.
 
 ## 8. Trading
 

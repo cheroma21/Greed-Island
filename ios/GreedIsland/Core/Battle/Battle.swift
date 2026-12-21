@@ -83,6 +83,28 @@ enum BattleAction: Encodable, Equatable, Sendable {
     }
 }
 
+/// `battle_start`: the target, optionally with the party (leader only) and up to two
+/// friends joining remotely (spends a remote party card).
+struct BattleStart: Encodable, Equatable, Sendable {
+    let target: BattleTarget
+    var withParty = false
+    var remote: [String] = []
+
+    private enum CodingKeys: String, CodingKey { case withParty, remote }
+
+    func encode(to encoder: Encoder) throws {
+        try target.encode(to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        if withParty { try c.encode(true, forKey: .withParty) }
+        if !remote.isEmpty { try c.encode(remote, forKey: .remote) }
+    }
+}
+
+/// `battle_get`: with an id, also a battle that just ended (to see its result).
+struct BattleGetRequest: Encodable, Sendable {
+    let battleId: String?
+}
+
 struct BattleActionRequest: Encodable, Sendable {
     let battleId: String
     let action: BattleAction
@@ -132,6 +154,8 @@ struct BattleState: Decodable, Equatable, Sendable {
         var needsEnemyTarget: Bool { target == "enemy" }
     }
 
+    /// "pve" or "pvp". Sides are always from your point of view: yours is "players".
+    let mode: String?
     let round: Int
     let awaiting: String?
     let yourTurn: Bool
@@ -143,6 +167,14 @@ struct BattleState: Decodable, Equatable, Sendable {
 
     var you: Combatant? { combatants.first(where: \.you) }
     var enemies: [Combatant] { combatants.filter { $0.isMonster && $0.active } }
+    /// Others fighting on your side (party members, remote friends).
+    var allies: [Combatant] { combatants.filter { !$0.isMonster && !$0.you } }
+    var isPvP: Bool { mode == "pvp" }
+    /// Whose turn it is, when it isn't yours.
+    var waitingOn: String? {
+        guard !yourTurn, let awaiting, outcome == nil else { return nil }
+        return name(of: awaiting)
+    }
 
     func name(of id: String) -> String {
         combatants.first(where: { $0.id == id }).map { $0.you ? "You" : $0.name } ?? "Someone"
@@ -226,6 +258,7 @@ struct BattleEvent: Decodable, Equatable, Sendable {
         case "victory": return "Victory!"
         case "defeat": return "Defeated."
         case "fled": return "Escaped."
+        case "draw": return "A draw."
         case "expired": return "The battle timed out."
         default: return "The battle is over."
         }
@@ -253,6 +286,11 @@ struct BattleResult: Decodable, Equatable, Sendable {
         let qty: Int
     }
 
+    /// PvP: the one item that changed hands.
+    struct Item: Decodable, Equatable, Sendable {
+        let name: String
+    }
+
     let outcome: String
     let xp: Int
     let level: Int
@@ -261,8 +299,17 @@ struct BattleResult: Decodable, Equatable, Sendable {
     let loot: [Loot]
     let keyCard: KeyCard?
     let spent: [Spent]
+    /// PvP: what you lost to, or won from, the other player.
+    let lostItem: Item?
+    let wonItem: Item?
 
     var won: Bool { outcome == "victory" }
+
+    private enum CodingKeys: String, CodingKey {
+        case outcome, xp, level, levelUp, currency, loot, keyCard, spent
+        case lostItem = "lost"
+        case wonItem = "won"
+    }
 }
 
 /// `battle_start`, `battle_action` and `battle_get` all answer with this.
@@ -270,4 +317,10 @@ struct BattleResponse: Decodable, Equatable, Sendable {
     let battleId: String?
     let battle: BattleState?
     let result: BattleResult?
+    /// Bumped on every saved turn; polling compares it to see whether anything happened.
+    var version: Int?
+    /// With more than one person fighting: when the awaited player's turn runs out.
+    var turnDeadline: String?
+    /// `battle_start`: who else joined (party members, remote friends).
+    var joined: [String]?
 }

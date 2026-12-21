@@ -32,6 +32,18 @@ export interface SeasonSettings {
   tradeIdleMinutes: number;
   /** A Key card received in a trade can't be traded again for this long. */
   tradeLockHours: number;
+  /** In a battle with more than one person, a turn not taken in time is a Defend. */
+  battleTurnSeconds: number;
+  /** A PvP challenge nobody answers lapses (and both Decks unfreeze) after this long. */
+  pvpChallengeMinutes: number;
+  /** The same two players can't fight again (or re-challenge after a no) for this long. */
+  pvpCooldownMinutes: number;
+  /** PvP levels move this % of the way toward the opponent's (50 = meet in the middle). */
+  pvpLevelBlendPercent: number;
+  /** Remote party card uses per leader in any 24 hours. */
+  remotePartyPerDay: number;
+  /** A friend's offer to join a leader's next battle remotely lasts this long. */
+  remoteReadyMinutes: number;
 }
 
 export const DEFAULT_SETTINGS: SeasonSettings = {
@@ -51,6 +63,12 @@ export const DEFAULT_SETTINGS: SeasonSettings = {
   partyInviteMinutes: 5,
   tradeIdleMinutes: 10,
   tradeLockHours: 24,
+  battleTurnSeconds: 45,
+  pvpChallengeMinutes: 3,
+  pvpCooldownMinutes: 60,
+  pvpLevelBlendPercent: 50,
+  remotePartyPerDay: 3,
+  remoteReadyMinutes: 10,
 };
 
 const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
@@ -70,6 +88,12 @@ const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
   partyInviteMinutes: [1, 60],
   tradeIdleMinutes: [2, 60],
   tradeLockHours: [1, 168],
+  battleTurnSeconds: [10, 300],
+  pvpChallengeMinutes: [1, 15],
+  pvpCooldownMinutes: [0, 1440],
+  pvpLevelBlendPercent: [0, 100],
+  remotePartyPerDay: [0, 10],
+  remoteReadyMinutes: [1, 60],
 };
 
 /** Merges stored overrides over the defaults, ignoring anything unknown or out of range. */

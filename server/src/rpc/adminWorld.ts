@@ -7,7 +7,7 @@ import { parseObjectPayload } from '../core/payload';
 import { parseSettingsOverrides, resolveSettings } from '../core/settings';
 import { parseAreaGeometry, parseLairInput, parseMonsterInput, parsePool } from '../core/world';
 import { audit, requireAdmin, requireAdminOrServer } from './admin';
-import { closeExpiredBattles } from './battle';
+import { closeExpiredBattles } from './battleStore';
 import { withDb } from './db';
 
 function json(v: unknown): unknown {

@@ -50,6 +50,8 @@ import {
   beforeAuthenticateDevice,
 } from './rpc/auth';
 import { rpcBattleAction, rpcBattleGet, rpcBattleStart } from './rpc/battle';
+import { rpcPvpAccept, rpcPvpCancel, rpcPvpChallenge, rpcPvpGet } from './rpc/pvp';
+import { rpcRemoteCancel, rpcRemoteGet, rpcRemoteReady } from './rpc/remote';
 import {
   rpcChallengeAbandon,
   rpcChallengeCheckin,
@@ -117,6 +119,13 @@ function InitModule(
   initializer.registerRpc('battle_start', rpcBattleStart);
   initializer.registerRpc('battle_action', rpcBattleAction);
   initializer.registerRpc('battle_get', rpcBattleGet);
+  initializer.registerRpc('pvp_get', rpcPvpGet);
+  initializer.registerRpc('pvp_challenge', rpcPvpChallenge);
+  initializer.registerRpc('pvp_accept', rpcPvpAccept);
+  initializer.registerRpc('pvp_cancel', rpcPvpCancel);
+  initializer.registerRpc('remote_get', rpcRemoteGet);
+  initializer.registerRpc('remote_ready', rpcRemoteReady);
+  initializer.registerRpc('remote_cancel', rpcRemoteCancel);
   initializer.registerRpc('challenges_here', rpcChallengesHere);
   initializer.registerRpc('challenge_start', rpcChallengeStart);
   initializer.registerRpc('challenge_get', rpcChallengeGet);

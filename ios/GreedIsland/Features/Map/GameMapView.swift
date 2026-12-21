@@ -112,11 +112,24 @@ struct GameMapView: View {
             .padding(.top, 60)
         }
         .sheet(isPresented: $showingPeople) {
-            PeopleView(model: social) { userId in
-                showingPeople = false
-                showingTrade = true
-                Task { await model.trade.open(with: userId) }
-            }
+            PeopleView(
+                model: social,
+                trade: { userId in
+                    showingPeople = false
+                    showingTrade = true
+                    Task { await model.trade.open(with: userId) }
+                },
+                challenge: { userId in
+                    showingPeople = false
+                    Task { await model.duel.challenge(userId) }
+                },
+                remoteOfferTo: model.duel.remote.offer?.leaderId,
+                offerRemote: { leaderId in
+                    Task {
+                        if let leaderId { await model.duel.offerToJoin(leaderId) } else { await model.duel.withdrawOffer() }
+                    }
+                }
+            )
             .presentationDetents([.medium, .large])
         }
         .fullScreenCover(isPresented: $showingTrade) {
@@ -134,12 +147,35 @@ struct GameMapView: View {
             InventoryView(model: model.inventory)
         }
         .sheet(item: $selected) { selection in
-            EncounterSheet(selection: selection) { target in
+            let partySize = social.isLeader ? (social.party?.members.count ?? 1) : 1
+            EncounterSheet(selection: selection, partySize: partySize, remote: model.duel.remote) { target, withParty, remote in
                 selected = nil
                 showingBattle = true
-                Task { await model.battle.start(target) }
+                Task { await model.battle.start(target, withParty: withParty, remote: remote) }
             }
-            .presentationDetents([.height(220)])
+            .presentationDetents(partySize > 1 || model.duel.remote.canBringFriends ? [.medium] : [.height(220)])
+        }
+        .sheet(item: Binding(
+            get: { showingBattle || showingTrade ? nil : model.duel.challenge },
+            set: { _ in }
+        )) { challenge in
+            DuelView(
+                challenge: challenge,
+                busy: model.duel.busy,
+                errorMessage: model.duel.errorMessage,
+                accept: {
+                    Task {
+                        guard let response = await model.duel.accept() else { return }
+                        model.battle.show(response)
+                        // Let the challenge sheet finish closing before the battle opens.
+                        try? await Task.sleep(for: .milliseconds(400))
+                        showingBattle = true
+                    }
+                },
+                cancel: { Task { await model.duel.cancel() } }
+            )
+            .presentationDetents([.medium])
+            .interactiveDismissDisabled()
         }
         .fullScreenCover(isPresented: $showingBattle) {
             BattleView(model: model.battle) {
@@ -198,12 +234,20 @@ struct GameMapView: View {
             model.challenges.start()
             social.start()
             model.trade.startWatching()
+            // Opens a battle this player was pulled into: an accepted challenge, the
+            // party leader's fight, or a friend's fight joined remotely.
+            model.duel.startWatching {
+                if !showingBattle && !showingChallenge, await model.battle.resume() {
+                    showingBattle = true
+                }
+            }
         }
         .onDisappear {
             model.spawns.stop()
             model.challenges.stop()
             social.stop()
             model.trade.stopWatching()
+            model.duel.stopWatching()
         }
         .task {
             // Reopen a battle left running when the app was closed.
@@ -270,10 +314,21 @@ private struct LairMarker: View {
     }
 }
 
-/// Details of a tapped monster or lair, with Fight when it is close enough.
+/// Details of a tapped monster or lair, with Fight when it is close enough. A party
+/// leader can bring the party; with a remote party card, up to two friends who offered.
 private struct EncounterSheet: View {
     let selection: GameMapView.Selection
-    let fight: (BattleTarget) -> Void
+    /// The party's size when this player leads one, else 1.
+    let partySize: Int
+    let remote: RemoteState
+    let onFight: (BattleTarget, Bool, [String]) -> Void
+
+    @State private var bringParty = true
+    @State private var picked: Set<String> = []
+
+    private func fight(_ target: BattleTarget) {
+        onFight(target, partySize > 1 && bringParty, remote.ready.map(\.userId).filter(picked.contains))
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -291,6 +346,24 @@ private struct EncounterSheet: View {
                     Text("Empty for now. Come back later.").foregroundStyle(.secondary)
                 } else {
                     fightButton(enabled: lair.inRange, hint: "Get closer to fight") { fight(.lair(lair.lairId)) }
+                }
+            }
+            if partySize > 1 {
+                Toggle("Bring my party (members here with you)", isOn: $bringParty)
+            }
+            if remote.canBringFriends {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Remote friends (\(remote.usesLeft) uses left today, spends a remote party card)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ForEach(remote.ready) { friend in
+                        Toggle("\(friend.username) · Lv \(friend.level)", isOn: Binding(
+                            get: { picked.contains(friend.userId) },
+                            set: { on in
+                                if on && picked.count < 2 { picked.insert(friend.userId) } else if !on { picked.remove(friend.userId) }
+                            }
+                        ))
+                    }
                 }
             }
             Text("Your Deck is locked during the fight. Cards you use may be spent, win or lose.")

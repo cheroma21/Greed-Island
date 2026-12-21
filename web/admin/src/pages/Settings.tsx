@@ -19,6 +19,12 @@ const LABELS: Record<keyof Settings, string> = {
   partyInviteMinutes: 'Party invite lasts (min)',
   tradeIdleMinutes: 'Idle trade closes after (min)',
   tradeLockHours: 'Traded Key card lock (h)',
+  battleTurnSeconds: 'Group battle turn limit (s)',
+  pvpChallengeMinutes: 'PvP challenge lapses after (min)',
+  pvpCooldownMinutes: 'PvP cooldown per pair (min)',
+  pvpLevelBlendPercent: 'PvP level blend (%)',
+  remotePartyPerDay: 'Remote party card uses per day',
+  remoteReadyMinutes: 'Remote join offer lasts (min)',
 };
 
 export function SettingsPage({ season }: { season: Season }) {

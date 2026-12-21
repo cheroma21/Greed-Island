@@ -55,6 +55,29 @@ const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
     code: Codes.FAILED_PRECONDITION,
     message: 'a Key card received in a trade can\u2019t be traded again yet',
   },
+  pvp_busy: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'that player is busy with another fight or challenge',
+  },
+  pvp_cooldown: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'you two fought recently: try again later',
+  },
+  pvp_not_found: { code: Codes.NOT_FOUND, message: 'challenge not found' },
+  pvp_closed: { code: Codes.FAILED_PRECONDITION, message: 'that challenge is over' },
+  bad_members: { code: Codes.INVALID_ARGUMENT, message: 'those players can\u2019t fight together' },
+  remote_not_ready: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'a friend you picked is no longer ready to join',
+  },
+  remote_limit: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'you have used all your remote party cards for today',
+  },
+  no_remote_card: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'you need a remote party card in your Deck',
+  },
   already_completed: {
     code: Codes.FAILED_PRECONDITION,
     message: 'you have already completed this challenge',

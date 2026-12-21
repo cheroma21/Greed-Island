@@ -1,259 +1,85 @@
-// PvE battles over RPCs. The engine is pure (core/battle/engine.ts); these wrappers load
-// the battle, apply one action, and save. Starting freezes the Deck and ending commits
-// every card spent, XP, currency and loot in one transaction (game.commit_battle).
+// PvE battles over RPCs: solo, with the party, and with friends joining remotely. The
+// engine is pure (core/battle/engine.ts); these wrappers load the battle, apply one
+// action, and save. Starting freezes every Deck in the fight and ending commits every
+// card spent, XP, currency and loot in one transaction (game.commit_battle_multi).
 import {
   act,
   ActionError,
   parseAction,
   startBattle,
-  type BattleState,
+  type CombatantSetup,
 } from '../core/battle/engine';
-import { battleView, type BattleView } from '../core/battle/view';
 import { parseUuid } from '../core/cards';
-import {
-  battleResult,
-  deckFingerprint,
-  monsterCombatant,
-  playerCombatant,
-  type DeckRow,
-} from '../core/encounter';
+import { deckFingerprint, monsterCombatant, playerCombatant } from '../core/encounter';
 import { Codes, rpcError } from '../core/errors';
 import { distanceMeters } from '../core/geo';
-import { BATTLE_CONFLICT_MESSAGE, isRpcError } from '../core/ledger';
+import { parseObjectPayload } from '../core/payload';
 import { findSpawn, geohashBounds, parseSpawnId, timeBucket } from '../core/spawns';
-import type { SeasonSettings } from '../core/settings';
 import { readAttestedRequest } from './attest';
+import {
+  catchUp,
+  combatantIdFor,
+  commitBattle,
+  deckRows,
+  idleExpiry,
+  loadActiveBattle,
+  loadBattleFor,
+  respondAfter,
+  respondFor,
+  saveTurn,
+  turnDeadline,
+} from './battleStore';
 import { requireVerifiedAccount } from './context';
 import { currentSeasonId, withDb } from './db';
+import { membersWithLeader, partyOf } from './parties';
+import { readyRemoteFriends } from './remote';
 import { loadMonsters, loadSettings, loadSpawnWorld, requireFreshLocation } from './world';
 
 const MONSTER_ID = 'm1';
-
-function playerCombatantId(userId: string): string {
-  return `p:${userId}`;
-}
-
-interface BattleRow {
-  id: string;
-  seasonId: string;
-  userId: string;
-  source: 'roamer' | 'lair';
-  sourceRef: string;
-  seed: string;
-  state: BattleState;
-  version: number;
-  expired: boolean;
-}
-
-function loadActiveBattle(
-  nk: nkruntime.Nakama,
-  logger: nkruntime.Logger,
-  userId: string,
-): BattleRow | null {
-  const r = withDb(logger, 'load battle', () =>
-    nk.sqlQuery(
-      `SELECT id::text AS id, season_id::text AS season_id, user_id::text AS user_id, source,
-              source_ref, seed, state::text AS state, version, expires_at < now() AS expired
-       FROM game.battles WHERE user_id = $1 AND status = 'active'`,
-      [userId],
-    ),
-  )[0];
-  if (!r) return null;
-  return {
-    id: String(r.id),
-    seasonId: String(r.season_id),
-    userId: String(r.user_id),
-    source: r.source === 'lair' ? 'lair' : 'roamer',
-    sourceRef: String(r.source_ref),
-    seed: String(r.seed),
-    state: JSON.parse(String(r.state)) as BattleState,
-    version: Number(r.version),
-    expired: r.expired === true,
-  };
-}
-
-function expiresAt(settings: SeasonSettings): string {
-  return new Date(Date.now() + settings.battleIdleMinutes * 60_000).toISOString();
-}
-
-function deckRows(nk: nkruntime.Nakama, userId: string, seasonId: string): DeckRow[] {
-  const keys = nk.sqlQuery(
-    `SELECT i.id::text AS ref, d.id::text AS card_id, d.name, d.kind, d.tier,
-            d.battle_effect::text AS effect
-     FROM game.card_instances i JOIN game.card_defs d ON d.id = i.card_def_id
-     WHERE i.owner_user_id = $1 AND i.season_id = $2 AND i.zone = 'deck'`,
-    [userId, seasonId],
-  );
-  const stacks = nk.sqlQuery(
-    `SELECT d.id::text AS card_id, d.name, d.kind, d.tier, s.qty, d.battle_effect::text AS effect
-     FROM game.stacks s JOIN game.card_defs d ON d.id = s.card_def_id
-     WHERE s.user_id = $1 AND s.season_id = $2 AND s.zone = 'deck'`,
-    [userId, seasonId],
-  );
-  return [
-    ...keys.map((r) => ({
-      ref: String(r.ref),
-      cardId: String(r.card_id),
-      name: String(r.name),
-      kind: String(r.kind),
-      tier: String(r.tier),
-      qty: 1,
-      key: true,
-      battleEffect: JSON.parse(String(r.effect)) as unknown,
-    })),
-    ...stacks.map((r) => ({
-      ref: String(r.card_id),
-      cardId: String(r.card_id),
-      name: String(r.name),
-      kind: String(r.kind),
-      tier: String(r.tier),
-      qty: Number(r.qty),
-      key: false,
-      battleEffect: JSON.parse(String(r.effect)) as unknown,
-    })),
-  ];
-}
-
-interface ResultView {
-  outcome: string;
-  xp: number;
-  level: number;
-  levelUp: boolean;
-  currency: number;
-  loot: { cardId: string; name: string; qty: number }[];
-  keyCard: { cardId: string; number: number; name: string } | null;
-  spent: { name: string; qty: number }[];
-}
-
-/** Commits a finished battle and describes the result for the player. */
-function commit(
-  nk: nkruntime.Nakama,
-  logger: nkruntime.Logger,
-  battle: BattleRow,
-  state: BattleState,
-  outcome: 'victory' | 'defeat' | 'fled' | 'expired',
-  action: unknown,
-): ResultView {
-  const playerId = playerCombatantId(battle.userId);
-  const player = withDb(logger, 'load player', () =>
-    nk.sqlQuery(
-      'SELECT level, xp::float8 AS xp FROM game.players WHERE user_id = $1 AND season_id = $2',
-      [battle.userId, battle.seasonId],
-    ),
-  )[0];
-  const settings = loadSettings(nk, battle.seasonId);
-  const monsterIds = state.combatants.flatMap((c) => (c.monsterId ? [c.monsterId] : []));
-  let keyReward: string | null = null;
-  if (battle.source === 'lair') {
-    const lair = nk.sqlQuery('SELECT reward_card_id::text AS r FROM game.lairs WHERE id = $1', [
-      battle.sourceRef,
-    ])[0];
-    keyReward = lair && lair.r !== null ? String(lair.r) : null;
-  }
-  const result = battleResult({
-    state: outcome === 'expired' ? { ...state, outcome: 'fled' } : state,
-    seed: battle.seed,
-    playerId,
-    playerXp: Number(player?.xp ?? 0),
-    playerLevel: Number(player?.level ?? 1),
-    monsters: loadMonsters(nk, logger, monsterIds),
-    settings,
-    keyReward,
-    spawnId: battle.source === 'roamer' ? battle.sourceRef : null,
-    lairId: battle.source === 'lair' ? battle.sourceRef : null,
-  });
-
-  const committed = withDb(logger, 'commit_battle', () =>
-    nk.sqlQuery(
-      'SELECT game.commit_battle($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb)::text AS r',
-      [
-        battle.id,
-        battle.version,
-        outcome,
-        JSON.stringify(state),
-        action === null ? null : JSON.stringify(action),
-        JSON.stringify(result),
-      ],
-    ),
-  )[0];
-  const final = JSON.parse(String(committed?.r)) as typeof result & { keyGranted: string | null };
-
-  const names = cardNames(nk, logger, [
-    ...final.loot.map((l) => l.cardId),
-    ...final.consumeStacks.map((c) => c.cardId),
-    ...(final.keyReward ? [final.keyReward] : []),
-  ]);
-  const me = state.combatants.find((c) => c.id === playerId);
-  return {
-    outcome,
-    xp: final.xp,
-    level: final.level,
-    levelUp: final.levelUp,
-    currency: final.currency,
-    loot: final.loot.map((l) => ({ ...l, name: names[l.cardId]?.name ?? 'Unknown card' })),
-    keyCard:
-      final.keyGranted && final.keyReward
-        ? {
-            cardId: final.keyReward,
-            number: names[final.keyReward]?.number ?? 0,
-            name: names[final.keyReward]?.name ?? 'Key card',
-          }
-        : null,
-    spent: [
-      ...final.consumeKeys.map((ref) => ({
-        name: me?.deck.find((d) => d.ref === ref)?.name ?? 'Key card',
-        qty: 1,
-      })),
-      ...final.consumeStacks.map((c) => ({ name: names[c.cardId]?.name ?? 'Card', qty: c.qty })),
-    ],
-  };
-}
-
-function cardNames(
-  nk: nkruntime.Nakama,
-  logger: nkruntime.Logger,
-  ids: string[],
-): Record<string, { name: string; number: number }> {
-  if (ids.length === 0) return {};
-  const rows = withDb(logger, 'card names', () =>
-    nk.sqlQuery(
-      `SELECT id::text AS id, name, COALESCE(number, 0) AS number FROM game.card_defs
-       WHERE id = ANY(string_to_array($1, ',')::uuid[])`,
-      [[...new Set(ids)].join(',')],
-    ),
-  );
-  return Object.fromEntries(
-    rows.map((r) => [String(r.id), { name: String(r.name), number: Number(r.number) }]),
-  );
-}
-
-/** Closes an idle battle as if the player fled: cards already spent stay spent. */
-export function expireBattle(
-  nk: nkruntime.Nakama,
-  logger: nkruntime.Logger,
-  battle: BattleRow,
-): void {
-  try {
-    commit(nk, logger, battle, battle.state, 'expired', null);
-  } catch (err) {
-    // Another request closed or advanced it first; that one wins.
-    if (!(isRpcError(err) && err.message === BATTLE_CONFLICT_MESSAGE)) throw err;
-  }
-}
+const MAX_REMOTE = 2;
 
 function actionError(err: unknown): never {
   if (err instanceof ActionError) throw rpcError(Codes.FAILED_PRECONDITION, err.message);
   throw err;
 }
 
-function respond(view: BattleView, battleId: string, result: ResultView | null): string {
-  return JSON.stringify({ battleId, battle: view, result });
+/** Players who can't be pulled into a fight right now: in a battle or a PvP challenge. */
+function busyPlayers(nk: nkruntime.Nakama, seasonId: string, ids: string[]): Set<string> {
+  if (ids.length === 0) return new Set();
+  nk.sqlQuery(
+    "SELECT game.expire_pvp_challenges(u) FROM unnest(string_to_array($1, ',')::uuid[]) u",
+    [ids.join(',')],
+  );
+  return new Set(
+    nk
+      .sqlQuery(
+        `SELECT user_id::text AS id FROM game.players
+         WHERE season_id = $2 AND user_id = ANY(string_to_array($1, ',')::uuid[])
+           AND (deck_frozen OR EXISTS (SELECT 1 FROM game.battle_participants b
+                                       WHERE b.user_id = players.user_id AND b.active))`,
+        [ids.join(','), seasonId],
+      )
+      .map((r) => String(r.id)),
+  );
+}
+
+function parseRemote(raw: unknown): string[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_REMOTE) {
+    throw rpcError(Codes.INVALID_ARGUMENT, `remote must list at most ${MAX_REMOTE} friends`);
+  }
+  const ids = raw.map((v) => parseUuid(v, 'remote'));
+  if (new Set(ids).size !== ids.length) throw rpcError(Codes.INVALID_ARGUMENT, 'remote repeats');
+  return ids;
 }
 
 /**
  * Starts a fight (attested envelope). Body: `{ spawnId }` for a roaming monster, or
- * `{ lairId }` for a boss lair. The player must be within the engage radius of their
- * verified location.
+ * `{ lairId }` for a boss lair; the player must be within the engage radius of their
+ * verified location. `withParty: true` (party leader only) brings every party member
+ * proven to be with the leader and free to fight. `remote: [userId]` spends a remote
+ * party card to add up to two friends who offered to join (remote_ready).
+ * Returns `{ battleId, version, turnDeadline, battle, result, joined }`.
  */
 export function rpcBattleStart(
   ctx: nkruntime.Context,
@@ -266,10 +92,15 @@ export function rpcBattleStart(
   const seasonId = currentSeasonId(nk, logger);
   const settings = loadSettings(nk, seasonId);
   const here = requireFreshLocation(nk, logger, userId, settings);
+  const remote = parseRemote(body.remote);
+  if (body.withParty !== undefined && typeof body.withParty !== 'boolean') {
+    throw rpcError(Codes.INVALID_ARGUMENT, 'withParty must be true or false');
+  }
 
   const open = loadActiveBattle(nk, logger, userId);
-  if (open && open.expired) expireBattle(nk, logger, open);
-  else if (open) throw rpcError(Codes.FAILED_PRECONDITION, 'finish your current battle first');
+  if (open && catchUp(nk, logger, open)?.status === 'active') {
+    throw rpcError(Codes.FAILED_PRECONDITION, 'finish your current battle first');
+  }
 
   let monsterId: string;
   let source: 'roamer' | 'lair';
@@ -324,33 +155,74 @@ export function rpcBattleStart(
   const monster = loadMonsters(nk, logger, [monsterId])[monsterId];
   if (!monster) throw rpcError(Codes.NOT_FOUND, 'that monster has wandered off');
 
-  const { player, rows } = withDb(logger, 'battle setup', () => {
-    nk.sqlExec('SELECT game.ensure_player($1, $2)', [userId, seasonId]);
-    const p = nk.sqlQuery(
-      `SELECT p.level, u.username FROM game.players p JOIN public.users u ON u.id = p.user_id
-       WHERE p.user_id = $1 AND p.season_id = $2`,
-      [userId, seasonId],
-    )[0];
-    return { player: p, rows: deckRows(nk, userId, seasonId) };
-  });
+  // Who fights: the leader, party members here with them, and remote friends.
+  let inPerson: string[] = [];
+  if (body.withParty === true) {
+    const party = partyOf(nk, userId, seasonId);
+    if (!party) throw rpcError(Codes.FAILED_PRECONDITION, 'you are not in a party');
+    if (party.leaderId !== userId) {
+      throw rpcError(Codes.FAILED_PRECONDITION, 'only your party leader can start a party battle');
+    }
+    inPerson = membersWithLeader(nk, party, settings, {
+      lat: here.lat,
+      lng: here.lng,
+      radiusM: settings.engageMeters,
+    });
+  }
+  if (remote.length > 0) {
+    const ready = new Set(readyRemoteFriends(nk, userId, seasonId).map((f) => f.userId));
+    const missing = remote.filter((id) => !ready.has(id) || inPerson.includes(id));
+    if (missing.length > 0) {
+      throw rpcError(Codes.FAILED_PRECONDITION, 'a friend you picked is no longer ready to join');
+    }
+  }
+  const busy = withDb(logger, 'busy players', () =>
+    busyPlayers(nk, seasonId, [...inPerson, ...remote]),
+  );
+  if (remote.some((id) => busy.has(id))) {
+    throw rpcError(Codes.FAILED_PRECONDITION, 'a friend you picked is busy in another fight');
+  }
+  inPerson = inPerson.filter((id) => !busy.has(id));
+  const people = [
+    { userId, remote: false },
+    ...inPerson.map((id) => ({ userId: id, remote: false })),
+    ...remote.map((id) => ({ userId: id, remote: true })),
+  ];
 
-  const playerId = playerCombatantId(userId);
+  const loaded = withDb(logger, 'battle setup', () =>
+    people.map((p) => {
+      nk.sqlExec('SELECT game.ensure_player($1, $2)', [p.userId, seasonId]);
+      const row = nk.sqlQuery(
+        `SELECT p.level, u.username FROM game.players p JOIN public.users u ON u.id = p.user_id
+         WHERE p.user_id = $1 AND p.season_id = $2`,
+        [p.userId, seasonId],
+      )[0];
+      return {
+        ...p,
+        level: Number(row?.level ?? 1),
+        username: String(row?.username ?? 'Player'),
+        rows: deckRows(nk, p.userId, seasonId),
+      };
+    }),
+  );
+
   const seed = nk.base16Encode(nk.secureRandomBytes(16));
-  const level = Number(player?.level ?? 1);
+  const setups: CombatantSetup[] = loaded.map((p) =>
+    playerCombatant(combatantIdFor(p.userId), p.userId, p.username, p.level, p.rows),
+  );
+  setups.push(monsterCombatant(MONSTER_ID, monster));
   let started;
   try {
-    started = startBattle(seed, [
-      playerCombatant(playerId, userId, String(player?.username ?? 'You'), level, rows),
-      monsterCombatant(MONSTER_ID, monster),
-    ]);
+    started = startBattle(seed, setups);
   } catch (err) {
     actionError(err);
   }
 
-  const battleId = withDb(logger, 'start_battle', () =>
+  const battleId = withDb(logger, 'start_battle_multi', () =>
     String(
       nk.sqlQuery(
-        'SELECT game.start_battle($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::timestamptz)::text AS id',
+        `SELECT game.start_battle_multi($1, $2, 'pve', $3, $4, $5, $6::jsonb, $7::jsonb,
+                $8::timestamptz, $9::timestamptz, NULL, $10, $11)::text AS id`,
         [
           userId,
           seasonId,
@@ -358,19 +230,35 @@ export function rpcBattleStart(
           sourceRef,
           seed,
           JSON.stringify(started.state),
-          JSON.stringify(deckFingerprint(rows)),
-          expiresAt(settings),
+          JSON.stringify(
+            loaded.map((p) => ({
+              userId: p.userId,
+              combatantId: combatantIdFor(p.userId),
+              deck: deckFingerprint(p.rows),
+              remote: p.remote,
+            })),
+          ),
+          idleExpiry(settings),
+          turnDeadline(started.state, loaded.length, settings),
+          remote.length > 0,
+          settings.remotePartyPerDay,
         ],
       )[0]?.id,
     ),
   );
 
-  let result: ResultView | null = null;
   if (started.state.outcome) {
-    const battle = loadActiveBattle(nk, logger, userId);
-    if (battle) result = commit(nk, logger, battle, started.state, started.state.outcome, null);
+    const battle = loadBattleFor(nk, logger, battleId, userId);
+    if (battle) {
+      commitBattle(nk, logger, battle, started.state, started.state.outcome, null, started.events);
+    }
   }
-  return respond(battleView(started.state, playerId, started.events), battleId, result);
+  const out = JSON.parse(respondAfter(nk, logger, battleId, userId, started.events)) as Record<
+    string,
+    unknown
+  >;
+  out.joined = loaded.filter((p) => p.userId !== userId).map((p) => p.username);
+  return JSON.stringify(out);
 }
 
 /** Applies one action (attested envelope). Body: `{ battleId, action }`. */
@@ -383,83 +271,55 @@ export function rpcBattleAction(
   const userId = requireVerifiedAccount(ctx, nk);
   const { body } = readAttestedRequest(ctx, logger, nk, userId, payload);
   const battleId = parseUuid(body.battleId, 'battleId');
-  const battle = loadActiveBattle(nk, logger, userId);
-  if (!battle || battle.id !== battleId) throw rpcError(Codes.NOT_FOUND, 'that battle is over');
-  if (battle.expired) {
-    expireBattle(nk, logger, battle);
-    throw rpcError(Codes.FAILED_PRECONDITION, 'that battle timed out');
+  const open = loadActiveBattle(nk, logger, userId);
+  if (!open || open.id !== battleId) throw rpcError(Codes.NOT_FOUND, 'that battle is over');
+  const battle = catchUp(nk, logger, open);
+  if (!battle || battle.status !== 'active') {
+    if (open.expired) throw rpcError(Codes.FAILED_PRECONDITION, 'that battle timed out');
+    throw rpcError(Codes.FAILED_PRECONDITION, 'that battle is over');
   }
 
-  const playerId = playerCombatantId(userId);
+  const me = combatantIdFor(userId);
   let next;
   try {
     const action = parseAction(body.action);
-    next = act(battle.state, playerId, action);
+    if (battle.state.awaiting !== me && open.state.awaiting === me) {
+      throw new ActionError('your turn ran out');
+    }
+    next = act(battle.state, me, action);
   } catch (err) {
     actionError(err);
   }
-  const action = body.action as unknown;
-
-  const outcome = next.state.outcome;
-  if (outcome) {
-    const result = commit(nk, logger, battle, next.state, outcome, action);
-    return respond(battleView(next.state, playerId, next.events), battle.id, result);
+  const action = { ...(body.action as Record<string, unknown>), actor: me };
+  if (next.state.outcome) {
+    commitBattle(nk, logger, battle, next.state, next.state.outcome, action, next.events);
+  } else {
+    saveTurn(nk, logger, battle, next.state, action, next.events);
   }
-  const settings = loadSettings(nk, battle.seasonId);
-  withDb(logger, 'save_battle_turn', () => {
-    nk.sqlQuery('SELECT game.save_battle_turn($1, $2, $3::jsonb, $4::jsonb, $5::timestamptz)', [
-      battle.id,
-      battle.version,
-      JSON.stringify(next.state),
-      JSON.stringify(action),
-      expiresAt(settings),
-    ]);
-  });
-  return respond(battleView(next.state, playerId, next.events), battle.id, null);
+  return respondAfter(nk, logger, battle.id, userId, next.events);
 }
 
-/** The caller's open battle, to resume after the app restarts: `{ battleId, battle }` or nulls. */
+/**
+ * The caller's open battle (after the app restarts, or polled while others take their
+ * turns): `{ battleId, version, turnDeadline, battle, result }`, or nulls. Events are
+ * those of the last turn saved; compare `version` to see whether anything happened.
+ * With `{ battleId }`, also a battle that just ended, with the caller's result.
+ */
 export function rpcBattleGet(
   ctx: nkruntime.Context,
   logger: nkruntime.Logger,
   nk: nkruntime.Nakama,
-  _payload: string,
+  payload: string,
 ): string {
   const userId = requireVerifiedAccount(ctx, nk);
-  const battle = loadActiveBattle(nk, logger, userId);
+  const body = parseObjectPayload(payload);
+  const open = loadActiveBattle(nk, logger, userId);
+  // A battle that closes while catching up (timed out, or someone else's turn ended it)
+  // is still returned once, with the caller's result.
+  let battle = open ? catchUp(nk, logger, open) : null;
+  if (!battle && body.battleId !== undefined) {
+    battle = loadBattleFor(nk, logger, parseUuid(body.battleId, 'battleId'), userId);
+  }
   if (!battle) return JSON.stringify({ battleId: null, battle: null, result: null });
-  if (battle.expired) {
-    expireBattle(nk, logger, battle);
-    return JSON.stringify({ battleId: null, battle: null, result: null });
-  }
-  return respond(battleView(battle.state, playerCombatantId(userId), []), battle.id, null);
-}
-
-/** Closes idle battles (scheduler, http_key). Returns how many were closed. */
-export function closeExpiredBattles(
-  nk: nkruntime.Nakama,
-  logger: nkruntime.Logger,
-  limit: number,
-): number {
-  const users = withDb(logger, 'expired battles', () =>
-    nk.sqlQuery(
-      `SELECT user_id::text AS u FROM game.battles
-       WHERE status = 'active' AND expires_at < now() ORDER BY expires_at LIMIT $1`,
-      [limit],
-    ),
-  );
-  let closed = 0;
-  for (const r of users) {
-    // One battle that can't be closed must not hold up the others.
-    try {
-      const battle = loadActiveBattle(nk, logger, String(r.u));
-      if (battle?.expired) {
-        expireBattle(nk, logger, battle);
-        closed += 1;
-      }
-    } catch (err) {
-      logger.error('could not expire the battle of %s: %s', String(r.u), String(err));
-    }
-  }
-  return closed;
+  return respondFor(nk, logger, battle, userId, battle.lastEvents);
 }

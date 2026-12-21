@@ -118,6 +118,12 @@ export interface Settings {
   partyInviteMinutes: number;
   tradeIdleMinutes: number;
   tradeLockHours: number;
+  battleTurnSeconds: number;
+  pvpChallengeMinutes: number;
+  pvpCooldownMinutes: number;
+  pvpLevelBlendPercent: number;
+  remotePartyPerDay: number;
+  remoteReadyMinutes: number;
 }
 
 export interface SettingsResult {

@@ -5,6 +5,13 @@ struct PeopleView: View {
     @Bindable var model: SocialModel
     /// Opens a trade with a player proven next to you.
     var trade: (String) -> Void = { _ in }
+    /// Challenges a player proven next to you to a PvP battle.
+    var challenge: (String) -> Void = { _ in }
+    /// The friend whose next battle you offered to join remotely, if any.
+    var remoteOfferTo: String?
+    /// Offers to join a friend's next battle remotely (nil leader id withdraws).
+    var offerRemote: (String?) -> Void = { _ in }
+    @State private var confirmingChallenge: NearbyPlayer?
     @State private var addName = ""
     @State private var reporting: ReportTarget?
 
@@ -59,7 +66,8 @@ struct PeopleView: View {
                         NearbyRow(
                             player: player,
                             invite: canInvite(player) ? { Task { await model.invite(userId: player.userId) } } : nil,
-                            trade: player.together && !model.ghost ? { trade(player.userId) } : nil
+                            trade: player.together && !model.ghost ? { trade(player.userId) } : nil,
+                            challenge: player.together && !model.ghost ? { confirmingChallenge = player } : nil
                         )
                             .contextMenu { actions(userId: player.userId, username: player.username, isFriend: player.friend) }
                             .swipeActions { swipe(userId: player.userId, username: player.username) }
@@ -94,6 +102,17 @@ struct PeopleView: View {
                             if model.positions.contains(where: { $0.userId == f.id }) {
                                 Image(systemName: "mappin.circle").foregroundStyle(.secondary)
                                     .accessibilityLabel("On the map")
+                            }
+                            if remoteOfferTo == f.id {
+                                Button("Offered", systemImage: "checkmark") { offerRemote(nil) }
+                                    .font(.caption)
+                                    .buttonStyle(.borderedProminent)
+                                    .accessibilityHint("Withdraws your offer to join their next battle")
+                            } else {
+                                Button("Join their battle") { offerRemote(f.id) }
+                                    .font(.caption)
+                                    .buttonStyle(.bordered)
+                                    .accessibilityHint("They can bring you into their next battle with a remote party card")
                             }
                         }
                         .swipeActions { swipe(userId: f.id, username: f.username) }
@@ -138,6 +157,18 @@ struct PeopleView: View {
             }
             .task { await model.refreshFriends() }
             .safeAreaInset(edge: .bottom) { messages }
+            .confirmationDialog(
+                "Challenge \(confirmingChallenge?.username ?? "")?",
+                isPresented: Binding(get: { confirmingChallenge != nil }, set: { if !$0 { confirmingChallenge = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Challenge") {
+                    if let player = confirmingChallenge { challenge(player.userId) }
+                    confirmingChallenge = nil
+                }
+            } message: {
+                Text("Both Decks lock until they answer. The loser hands the winner one item they used in the fight.")
+            }
             .sheet(item: $reporting) { target in
                 ReportSheet(username: target.username) { reason, note in
                     await model.report(userId: target.userId, reason: reason, note: note)
@@ -207,6 +238,7 @@ private struct NearbyRow: View {
     let player: NearbyPlayer
     let invite: (() -> Void)?
     let trade: (() -> Void)?
+    let challenge: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -226,6 +258,12 @@ private struct NearbyRow: View {
                         Button("Trade", action: trade)
                             .font(.caption)
                             .buttonStyle(.bordered)
+                    }
+                    if let challenge {
+                        Button("Challenge", action: challenge)
+                            .font(.caption)
+                            .buttonStyle(.bordered)
+                            .tint(.red)
                     }
                     if let invite {
                         Button("Invite to party", action: invite)

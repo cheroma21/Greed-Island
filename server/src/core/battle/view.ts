@@ -1,5 +1,5 @@
 // What a player may see of a battle: never the RNG state or other players' Decks.
-import type { BattleEvent, BattleState, Outcome } from './engine';
+import type { BattleEvent, BattleMode, BattleState, Outcome, Side } from './engine';
 import type { StatusType, TargetKind } from './effects';
 
 export interface CombatantView {
@@ -33,6 +33,7 @@ export interface CardView {
 }
 
 export interface BattleView {
+  mode: BattleMode;
   round: number;
   awaiting: string | null;
   yourTurn: boolean;
@@ -43,21 +44,33 @@ export interface BattleView {
   events: BattleEvent[];
 }
 
+const FLIPPED: Partial<Record<Outcome, Outcome>> = { victory: 'defeat', defeat: 'victory' };
+
+/**
+ * The battle as one viewer sees it. Sides and outcome are always from the viewer's point
+ * of view: their own side is 'players' and 'victory' means they won, even when they are
+ * the challenged player in PvP (stored on the 'monsters' side).
+ */
 export function battleView(
   state: BattleState,
   viewerId: string,
   events: BattleEvent[],
 ): BattleView {
   const me = state.combatants.find((c) => c.id === viewerId);
+  const flip = me?.side === 'monsters';
+  const side = (s: Side): Side => (flip ? (s === 'players' ? 'monsters' : 'players') : s);
+  const mySide = me?.side ?? 'players';
+  const outcome = state.outcome && flip ? (FLIPPED[state.outcome] ?? state.outcome) : state.outcome;
   return {
+    mode: state.mode ?? 'pve',
     round: state.round,
     awaiting: state.awaiting,
     yourTurn: state.awaiting === viewerId,
-    outcome: state.outcome,
-    canFlee: state.combatants.every((c) => c.side === 'players' || !c.alive || c.allowsFlee),
+    outcome,
+    canFlee: state.combatants.every((c) => c.side === mySide || !c.alive || c.allowsFlee),
     combatants: state.combatants.map((c) => ({
       id: c.id,
-      side: c.side,
+      side: side(c.side),
       name: c.name,
       level: c.level,
       hp: c.hp,

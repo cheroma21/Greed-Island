@@ -81,6 +81,7 @@ export function playerCombatant(
           cardId: row.cardId,
           name: row.name,
           passive: effect.passive,
+          key: row.key,
         };
       }
     }
@@ -143,15 +144,66 @@ export interface ResultInput {
   lairId: string | null;
 }
 
-/**
- * What a finished (or abandoned) battle changes. Cards spent are always spent, win or
- * lose; XP, currency, loot and any Key card reward come only with victory. Loot is
- * rolled from its own seed stream, so it doesn't depend on how the fight went.
- */
-export function battleResult(input: ResultInput): BattleResult {
-  const { state, playerId } = input;
-  const me = state.combatants.find((c) => c.id === playerId);
-  const spent = state.spent[playerId] ?? {};
+/** One person in a battle, as the result needs them. */
+export interface MemberInput {
+  userId: string;
+  combatantId: string;
+  xp: number;
+  level: number;
+}
+
+/** What a battle changes for one person. */
+export interface MemberResult {
+  userId: string;
+  xp: number;
+  level: number;
+  levelUp: boolean;
+  deckSlots: number;
+  currency: number;
+  consumeKeys: string[];
+  consumeStacks: { cardId: string; qty: number }[];
+  loot: { cardId: string; qty: number }[];
+  keyReward: string | null;
+}
+
+/** PvP: the one item the loser hands over. */
+export interface Steal {
+  from: string;
+  to: string;
+  key: boolean;
+  /** Key card: instance id. Common: card id. */
+  ref: string;
+  cardId: string;
+  name: string;
+}
+
+/** What game.commit_battle_multi applies. */
+export interface PartyResult {
+  members: MemberResult[];
+  spawnId: string | null;
+  lairId: string | null;
+  steal: Steal | null;
+}
+
+export interface PartyResultInput {
+  state: BattleState;
+  seed: string;
+  members: MemberInput[];
+  leaderId: string;
+  monsters: Record<string, MonsterRow>;
+  settings: SeasonSettings;
+  keyReward: string | null;
+  spawnId: string | null;
+  lairId: string | null;
+}
+
+/** The cards one combatant spent: Key copies by instance, Commons by card and count. */
+export function spentCards(
+  state: BattleState,
+  combatantId: string,
+): { consumeKeys: string[]; consumeStacks: { cardId: string; qty: number }[] } {
+  const me = state.combatants.find((c) => c.id === combatantId);
+  const spent = state.spent[combatantId] ?? {};
   const consumeKeys: string[] = [];
   const consumeStacks: { cardId: string; qty: number }[] = [];
   for (const [ref, qty] of Object.entries(spent)) {
@@ -160,41 +212,126 @@ export function battleResult(input: ResultInput): BattleResult {
     if (card.key) consumeKeys.push(ref);
     else consumeStacks.push({ cardId: card.cardId, qty });
   }
+  return { consumeKeys, consumeStacks };
+}
 
-  const result: BattleResult = {
+/** A member's result with only the cards they spent: nobody won anything. */
+export function emptyResult(
+  state: BattleState,
+  member: MemberInput,
+  settings: SeasonSettings,
+): MemberResult {
+  return {
+    userId: member.userId,
     xp: 0,
-    level: input.playerLevel,
+    level: member.level,
     levelUp: false,
-    deckSlots: deckSlotsForLevel(input.playerLevel, input.settings),
+    deckSlots: deckSlotsForLevel(member.level, settings),
     currency: 0,
-    consumeKeys,
-    consumeStacks,
+    ...spentCards(state, member.combatantId),
     loot: [],
     keyReward: null,
+  };
+}
+
+/**
+ * What a finished (or abandoned) PvE battle changes for everyone in it. Cards spent are
+ * always spent, win or lose; a monster never takes anything else. Victory pays XP and
+ * currency to every member who didn't flee, each against their own level; loot drops
+ * go to them weighted by contribution, and any Key card reward goes to the leader (or,
+ * if the leader fled, the first member still in the fight). Rewards are rolled from
+ * their own seed stream, so they don't depend on how the fight went.
+ */
+export function partyResult(input: PartyResultInput): PartyResult {
+  const { state, settings } = input;
+  const results = input.members.map((m) => emptyResult(state, m, settings));
+  const out: PartyResult = {
+    members: results,
+    spawnId: input.spawnId,
+    lairId: input.lairId,
+    steal: null,
+  };
+  if (state.outcome !== 'victory') return out;
+
+  const fled = new Set(state.combatants.filter((c) => c.fled).map((c) => c.id));
+  const eligible = input.members
+    .map((m, i) => ({ m, r: results[i] as MemberResult }))
+    .filter(({ m }) => !fled.has(m.combatantId));
+  if (eligible.length === 0) return out;
+  const byCombatant = new Map(eligible.map((e) => [e.m.combatantId, e]));
+
+  const rng = seedRng(`${input.seed}|rewards`);
+  const loot = new Map<string, Map<string, number>>();
+  for (const c of state.combatants) {
+    if (c.side !== 'monsters' || !c.monsterId) continue;
+    const mon = input.monsters[c.monsterId];
+    if (!mon) continue;
+    for (const { m, r } of eligible) r.xp += xpReward(mon.xp, mon.level, m.level);
+    for (const { r } of eligible) {
+      r.currency += nextInt(rng, mon.currencyMin, Math.max(mon.currencyMin, mon.currencyMax));
+    }
+    if (mon.loot) {
+      const drops = rollLoot(
+        rng,
+        mon.loot,
+        mon.rank,
+        mon.level,
+        eligible.map(({ m }) => ({
+          id: m.combatantId,
+          contribution: state.contribution[m.combatantId],
+        })),
+      );
+      for (const d of drops) {
+        const who = byCombatant.get(d.to);
+        if (!who) continue;
+        const mine = loot.get(who.m.userId) ?? new Map<string, number>();
+        mine.set(d.cardId, (mine.get(d.cardId) ?? 0) + d.qty);
+        loot.set(who.m.userId, mine);
+      }
+    }
+  }
+  for (const { m, r } of eligible) {
+    r.loot = [...(loot.get(m.userId) ?? new Map<string, number>()).entries()].map(
+      ([cardId, qty]) => ({ cardId, qty }),
+    );
+    r.level = levelForXp(m.xp + r.xp, settings.levelCap);
+    r.levelUp = r.level > m.level;
+    r.deckSlots = deckSlotsForLevel(r.level, settings);
+  }
+  if (input.keyReward) {
+    const winner = eligible.find(({ m }) => m.userId === input.leaderId) ?? eligible[0];
+    if (winner) winner.r.keyReward = input.keyReward;
+  }
+  return out;
+}
+
+/** A solo PvE battle's result: partyResult() for a party of one. */
+export function battleResult(input: ResultInput): BattleResult {
+  const r = partyResult({
+    state: input.state,
+    seed: input.seed,
+    members: [
+      { userId: '', combatantId: input.playerId, xp: input.playerXp, level: input.playerLevel },
+    ],
+    leaderId: '',
+    monsters: input.monsters,
+    settings: input.settings,
+    keyReward: input.keyReward,
+    spawnId: input.spawnId,
+    lairId: input.lairId,
+  });
+  const m = r.members[0] as MemberResult;
+  return {
+    xp: m.xp,
+    level: m.level,
+    levelUp: m.levelUp,
+    deckSlots: m.deckSlots,
+    currency: m.currency,
+    consumeKeys: m.consumeKeys,
+    consumeStacks: m.consumeStacks,
+    loot: m.loot,
+    keyReward: input.state.outcome === 'victory' ? input.keyReward : null,
     spawnId: input.spawnId,
     lairId: input.lairId,
   };
-  if (state.outcome !== 'victory') return result;
-
-  const rng = seedRng(`${input.seed}|rewards`);
-  const loot = new Map<string, number>();
-  for (const c of state.combatants) {
-    if (c.side !== 'monsters' || !c.monsterId) continue;
-    const m = input.monsters[c.monsterId];
-    if (!m) continue;
-    result.xp += xpReward(m.xp, m.level, input.playerLevel);
-    result.currency += nextInt(rng, m.currencyMin, Math.max(m.currencyMin, m.currencyMax));
-    if (m.loot) {
-      const drops = rollLoot(rng, m.loot, m.rank, m.level, [
-        { id: playerId, contribution: state.contribution[playerId] },
-      ]);
-      for (const d of drops) loot.set(d.cardId, (loot.get(d.cardId) ?? 0) + d.qty);
-    }
-  }
-  result.loot = [...loot.entries()].map(([cardId, qty]) => ({ cardId, qty }));
-  result.level = levelForXp(input.playerXp + result.xp, input.settings.levelCap);
-  result.levelUp = result.level > input.playerLevel;
-  result.deckSlots = deckSlotsForLevel(result.level, input.settings);
-  result.keyReward = input.keyReward;
-  return result;
 }

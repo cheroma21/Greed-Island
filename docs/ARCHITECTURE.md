@@ -146,7 +146,10 @@ tables below are custom, created by migrations and accessed from modules with
 | `ledger` | id, ts, season_id, op (grant/burn/transfer/consume/topup/purchase), card_def_id, card_instance_id, qty, from_user, to_user, via, ref_type, ref_id, actor. **Append-only** (a trigger rejects UPDATE/DELETE) |
 | `parties`, `party_members`, `party_invites` | party (season, leader), members (one party per player), invitations with an expiry |
 | `challenge_assists` | user_id, challenge_id, session_id: a party member rewarded for helping, once per challenge |
-| `battles` | id, kind (pve/pvp), user_id, source (roamer/lair), source_ref, seed (never sent to clients), state (jsonb: combatants, used and spent cards, contribution), actions (jsonb log), version, status (active/victory/defeat/fled/expired), result, expires_at |
+| `battles` | id, kind (pve/pvp), user_id (the leader; in PvP the challenger), source (roamer/lair/pvp), source_ref, seed (never sent to clients), state (jsonb: mode, combatants, used and spent cards, contribution), actions (jsonb log), last_events, version, status (active/victory/defeat/fled/expired/draw), result, expires_at, turn_deadline, remote_card |
+| `battle_participants` | battle_id, user_id, combatant_id, remote, active. Everyone in a battle; one active battle per player |
+| `pvp_challenges` | id, challenger, challenged, status (pending/accepted/declined/cancelled/expired), battle_id, expires_at |
+| `remote_ready` | user_id, leader_id, expires_at: a friend's consent to join that leader's next battle remotely |
 | `spawn_defeats`, `lair_defeats` | which roaming spawns a player has beaten (hidden for them), and lair wins (for respawn timers) |
 | `trades` | id, season_id, a_user, b_user, a_offer, b_offer ({ keys, commons }), a_confirmed, b_confirmed, version, status (open/completed/cancelled/expired), expires_at |
 | friends and blocks | Nakama's own `user_edge` (state 0 friends, 1 invite sent, 2 invite received, 3 blocked), managed through Nakama's friend API |
@@ -203,10 +206,10 @@ Attest assertion** (§7.1) and a fresh location sample where location matters.
 ### 4.2 `battle`: the turn-based engine
 
 A **pure, deterministic TypeScript library** (`server/src/core/battle/engine.ts`) with
-no I/O. Solo PvE battles run over RPCs with the state stored in `game.battles` (see
-§4.14); party and PvP battles will wrap the same engine in a Nakama **authoritative
-match handler** in Phase 5. Because the engine is pure, it can be tested exhaustively
-and replayed from `(seed, actions)`.
+no I/O. Every battle (solo, party, remote friends, PvP) runs over RPCs with the state
+stored in `game.battles` (see §4.14 and §4.16), not in a realtime match handler.
+Because the engine is pure, it can be tested exhaustively and replayed from
+`(seed, actions)`.
 
 - **State:** combatants (stats: HP, MP, ATK, DEF, MAG, RES, SPD, status effects),
   each player's frozen Deck snapshot, turn queue, RNG seed and contribution counters.
@@ -216,7 +219,7 @@ and replayed from `(seed, actions)`.
 - **Card use:**
   - Commons are spent according to their effect.
   - **Key cards** apply their powerful `battle_effect`, then the engine emits a
-    `consume` event. The match handler calls `ledger.consumeKeyCard` when the battle
+    `consume` event. `game.commit_battle_multi` consumes it when the battle
     is committed.
   - Every card a participant uses is recorded in `used_items`.
 - **PvP normalization:** effective level = blend(own level, opponent's level) to
@@ -227,9 +230,10 @@ and replayed from `(seed, actions)`.
     with monster tier). Each drop is assigned by contribution-weighted random choice.
   - **Party challenge or boss with a Key card reward:** the card goes to
     `party.leader`.
-  - **PvP:** for each loser, pick one random item from their `used_items`, excluding
-    consumed Key cards and anything already spent, and transfer it to the winning
-    side by contribution-weighted pick. Bonus loot scales with the losers' strength.
+  - **PvP:** pick one random item from the loser's `used_items`, excluding consumed
+    Key cards and Commons used up in the fight, and transfer it to the winner's
+    Binder. PvP pays no XP, currency or bonus loot. Duels are one-on-one for now;
+    party-vs-party PvP (each losing member loses one item) is not built yet.
   - Everything commits in **one transaction**: transfers, consumes, XP, loot and the
     battle log.
 - **Starting a PvP battle:**
@@ -476,7 +480,7 @@ ledger or an `admin_audit` table.
   `battle_get` load the stored state, apply one action with the pure engine and save it
   with an optimistic `version` check (`game.save_battle_turn`). Turn-based solo play
   needs no socket, survives app restarts and keeps everything inspectable in Postgres.
-  Parties and PvP (Phase 5) will run the same engine inside a match handler.
+  Party battles and PvP (Phase 5, §4.16) use the same RPCs, with polling.
 - **Starting:** the server checks the player's *verified* location (fresh, not
   speed-locked) is within `engageMeters` of the spawn or lair, then builds the player
   from their Deck. `game.start_battle` freezes the Deck in the same transaction and
@@ -620,6 +624,44 @@ ledger or an `admin_audit` table.
   received Key cards for `tradeLockHours` (default 24), writes `transfer` ledger
   rows, and fails whole if anything left a Deck or a Deck is frozen. An idle trade
   expires after `tradeIdleMinutes` (default 10). Offers have no currency field.
+- **Battles with more than one person:** `game.battle_participants` lists everyone in
+  a battle (one active battle per player). `game.start_battle_multi` locks every
+  player in id order, checks each Deck against its snapshot fingerprint and freezes
+  them all; `game.commit_battle_multi` applies every member's result (spent cards,
+  XP, currency, loot, Key card), the PvP item transfer, spawn/lair defeats for every
+  member and the unfreeze, in one transaction. The old solo functions now call these.
+  Players poll `battle_get` (every 2 s while waiting): it returns `version`,
+  `turnDeadline` and the last turn's events; with `{ battleId }` it also returns a
+  battle that just ended, with the caller's result. With two or more people, the
+  awaited player has `battleTurnSeconds` (default 45); after that, the next request
+  from anyone plays a Defend for them, so nobody can stall a fight.
+- **Party battles:** `battle_start` with `withParty: true`, party leader only. It
+  brings the members proven together with the leader whose verified location is
+  within `engageMeters`, skipping anyone busy (in a battle or a PvP challenge).
+  Victory pays XP and currency to every member who didn't flee (each against their
+  own level); loot drops go to them weighted by contribution; a lair's Key card goes
+  to the leader (or the first member still in the fight if the leader fled). A
+  monster never takes an item.
+- **PvP:** `pvp_challenge` (attested; proof required; neither player in ghost mode or
+  standing in a `blocks_pvp` zone; the pair not within `pvpCooldownMinutes`, default
+  60, of a fight or a declined challenge) freezes both Decks at once.
+  `pvp_get` shows the pending challenge with both players' Deck tier counts (never
+  cards). `pvp_accept` (attested, the challenged player; all checks run again) starts
+  the fight; `pvp_cancel` declines or withdraws, and an unanswered challenge lapses
+  after `pvpChallengeMinutes` (default 3). Both lapse and decline unfreeze both Decks.
+  The challenger fights on the engine's "players" side and the challenged player on
+  the other; `battleView` turns sides and outcome around for whoever looks, so each
+  sees "players" as their own side. Levels move `pvpLevelBlendPercent` (default 50)
+  of the way toward the opponent's; nobody can flee; the round limit is a draw.
+  On a win, one random used item that still exists (equipment counts) moves from the
+  loser's Deck to the winner's Binder (`transfer` ledger row, via `pvp`). A draw or a
+  timed-out duel moves nothing else.
+- **Remote party card:** a friend (mutual, not blocked) calls `remote_ready` with the
+  leader's id, which lasts `remoteReadyMinutes` (default 10). `remote_get` lists the
+  friends ready for you, your remote party cards in the Deck and uses left. The leader
+  passes `remote: [userId]` (at most 2) to `battle_start`; `start_battle_multi`
+  consumes each offer, spends one card from the Deck and enforces
+  `remotePartyPerDay` (default 3) in any 24 hours. Remote friends need no location.
 
 ## 5. iOS client
 
@@ -634,6 +676,10 @@ ledger or an `admin_audit` table.
   - Spawns, NPCs, shops and heat zones are separate layers, each refreshed from
     `getNearby`.
 - **Battle:**
+  - With other people in the fight, the battle screen shows allies, whose turn it is
+    and their time left, and polls `battle_get`. The map watches `pvp_get` every 5 s
+    and opens any battle the player was pulled into (an accepted challenge, the
+    leader's party battle, a friend's battle joined remotely).
   - A `SKScene` hosted in `SpriteView`. The client sends intents and animates the
     server's resolved event stream: damage numbers, status effects, consumes.
   - The client never computes outcomes.

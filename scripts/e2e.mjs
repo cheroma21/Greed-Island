@@ -685,7 +685,9 @@ res = await rpc(hunter, 'challenges_here');
 assert.ok(!res.body.challenges.some((c) => [riddle.id, echo.id, chain.id].includes(c.challengeId)));
 ok('played challenges can be paused but not deleted');
 
-console.log('Phase 5 e2e: presence, proximity, friends, ghost, heat, reports, parties, trades');
+console.log(
+  'Phase 5 e2e: presence, proximity, friends, ghost, heat, reports, parties, trades, battles',
+);
 
 async function api(token, method, path) {
   const res = await fetch(`${HOST}${path}`, {
@@ -1010,5 +1012,253 @@ assert.equal((await rpc(ana.token, 'trade_get')).body.trade, null);
 res = await rpc(ana.token, 'trade_get', { tradeId: trade.tradeId });
 assert.equal(res.body.trade.status, 'completed', 'a finished trade can still be read by id');
 ok('both confirm the same version and the swap lands in both Binders at once');
+
+// PvP: ana challenges ben, both standing together. Each carries a weapon (equipment
+// counts as used, so the loser has something to hand over).
+await standAt(ana, PLAZA);
+await standAt(ben, east(10));
+const anaTok3 = await tokenOf(ana);
+const benTok3 = await tokenOf(ben);
+await sight(ana, benTok3.token);
+await sight(ben, anaTok3.token);
+res = await rpc(admin, 'admin_card_upsert', {
+  seasonId: season.id,
+  kind: 'weapon',
+  name: `Test Blade ${randomUUID().slice(0, 4)}`,
+  battleEffect: { passive: { atk: 2 } },
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const blade = res.body.card;
+await grantToDeck(ana, blade.id, 1);
+await grantToDeck(ben, blade.id, 1);
+
+res = await rpc(ana.token, 'pvp_challenge', { userId: ben.userId });
+assert.equal(res.status, 400, 'a challenge is attested');
+res = await rpc(dan.token, 'pvp_challenge', envelope({ userId: ben.userId }));
+assert.equal(res.status, 400, 'no proof, no challenge');
+res = await rpc(ana.token, 'pvp_challenge', envelope({ userId: ben.userId }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.challenge.role, 'challenger');
+const challengeId = res.body.challenge.challengeId;
+res = await rpc(ben.token, 'pvp_get');
+assert.equal(res.body.challenge?.role, 'challenged', JSON.stringify(res.body));
+assert.equal(res.body.challenge.opponent.userId, ana.userId);
+assert.equal(res.body.challenge.opponent.tiers.common, 1, 'ben sees ana\u2019s tier counts');
+assert.ok(!JSON.stringify(res.body).includes(blade.name), 'counts only, never card names');
+res = await rpc(
+  ben.token,
+  'inventory_move',
+  envelope({ cardId: blade.id, zone: 'binder', qty: 1 }),
+);
+assert.equal(res.status, 400, 'both Decks freeze when the challenge is issued');
+assert.match(res.body.message, /frozen/);
+ok('a PvP challenge needs a proof, freezes both Decks and shows tier counts only');
+
+res = await rpc(ana.token, 'pvp_accept', envelope({ challengeId }));
+assert.equal(res.status, 404, 'only the challenged player accepts');
+res = await rpc(ben.token, 'pvp_accept', envelope({ challengeId }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const duelId = res.body.battleId;
+assert.equal(res.body.battle.mode, 'pvp');
+assert.equal(res.body.battle.canFlee, false);
+assert.equal(res.body.battle.combatants.find((c) => c.you)?.side, 'players');
+assert.ok(res.body.turnDeadline, 'a battle between people has a turn deadline');
+res = await rpc(ana.token, 'battle_get');
+assert.equal(res.body.battleId, duelId);
+assert.equal(res.body.battle.combatants.find((c) => c.you)?.side, 'players');
+ok('the challenged player accepts and both see the duel from their own side');
+
+const seats = { [ana.userId]: ana, [ben.userId]: ben };
+let duelEnd = null;
+for (let i = 0; i < 400 && !duelEnd; i += 1) {
+  const view = (await rpc(ana.token, 'battle_get', { battleId: duelId })).body;
+  if (view.result) {
+    duelEnd = view;
+    break;
+  }
+  const actor = seats[view.battle.awaiting.slice(2)];
+  if (view.battle.awaiting && i === 0) {
+    const flee = await rpc(
+      actor.token,
+      'battle_action',
+      envelope({ battleId: duelId, action: { type: 'flee' } }),
+    );
+    assert.equal(flee.status, 400, 'nobody flees a duel');
+  }
+  res = await rpc(
+    actor.token,
+    'battle_action',
+    envelope({ battleId: duelId, action: { type: 'attack' } }),
+  );
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  if (res.body.result) duelEnd = res.body;
+}
+assert.ok(duelEnd, 'the duel ended');
+const anaResult = (await rpc(ana.token, 'battle_get', { battleId: duelId })).body.result;
+const benResult = (await rpc(ben.token, 'battle_get', { battleId: duelId })).body.result;
+assert.deepEqual(
+  [anaResult.outcome, benResult.outcome].sort(),
+  ['defeat', 'victory'],
+  JSON.stringify([anaResult, benResult]),
+);
+const [winner, loser, loserResult, winnerResult] =
+  anaResult.outcome === 'victory'
+    ? [ana, ben, benResult, anaResult]
+    : [ben, ana, anaResult, benResult];
+assert.equal(loserResult.lost?.name, blade.name);
+assert.equal(winnerResult.won?.name, blade.name);
+inv = (await rpc(winner.token, 'inventory_get')).body;
+assert.equal(inv.commons.find((c) => c.cardId === blade.id && c.zone === 'binder')?.qty, 1);
+inv = (await rpc(loser.token, 'inventory_get')).body;
+assert.ok(!inv.commons.some((c) => c.cardId === blade.id), 'the loser handed it over');
+res = await rpc(
+  loser.token,
+  'inventory_move',
+  envelope({ cardId: potion.id, zone: 'deck', qty: 1 }),
+);
+assert.notEqual(res.body.message, 'your Deck is frozen for a battle', 'Decks unfreeze');
+res = await rpc(loser.token, 'pvp_challenge', envelope({ userId: winner.userId }));
+assert.equal(res.status, 400);
+assert.match(res.body.message, /recently/);
+ok('the loser hands one used item to the winner; the pair then cools down');
+
+// Party battle: ana leads, ben fights beside her, at a lair by the plaza.
+res = await rpc(admin, 'admin_monster_upsert', {
+  seasonId: season.id,
+  name: `E2E Golem ${randomUUID().slice(0, 4)}`,
+  level: 1,
+  stats: { hp: 1, atk: 0, def: 0, spd: 1 },
+  xp: 30,
+  currencyMin: 2,
+  currencyMax: 2,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const golem = res.body.monster;
+const lairs = [];
+for (const name of ['E2E Party Lair', 'E2E Remote Lair']) {
+  res = await rpc(admin, 'admin_lair_upsert', {
+    seasonId: season.id,
+    name,
+    ...east(5),
+    monsterId: golem.id,
+    respawnMinutes: 60,
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  lairs.push(res.body.lair);
+}
+await standAt(ana, PLAZA);
+await standAt(ben, east(10));
+const anaTok4 = await tokenOf(ana);
+const benTok4 = await tokenOf(ben);
+await sight(ana, benTok4.token);
+await sight(ben, anaTok4.token);
+res = await rpc(ana.token, 'party_invite', { userId: ben.userId });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(ben.token, 'party_join', { partyId: res.body.party.partyId });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(ben.token, 'battle_start', envelope({ lairId: lairs[0].id, withParty: true }));
+assert.equal(res.status, 400);
+assert.match(res.body.message, /leader/);
+
+const playOut = async (id, players) => {
+  for (let i = 0; i < 50; i += 1) {
+    const view = (await rpc(players[0].token, 'battle_get', { battleId: id })).body;
+    if (view.result) return;
+    const actor = players.find((p) => `p:${p.userId}` === view.battle.awaiting);
+    assert.ok(actor, JSON.stringify(view.battle));
+    const r = await rpc(
+      actor.token,
+      'battle_action',
+      envelope({ battleId: id, action: { type: 'attack' } }),
+    );
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    if (r.body.result) return;
+  }
+  assert.fail('the battle did not end');
+};
+const before = Object.fromEntries(
+  await Promise.all(
+    [ana, ben].map(async (p) => [p.userId, (await rpc(p.token, 'inventory_get')).body.currency]),
+  ),
+);
+res = await rpc(ana.token, 'battle_start', envelope({ lairId: lairs[0].id, withParty: true }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.result, null);
+const partyBattle = res.body.battleId;
+assert.equal(res.body.battle.combatants.filter((c) => c.side === 'players').length, 2);
+res = await rpc(ben.token, 'battle_get');
+assert.equal(res.body.battleId, partyBattle, 'the member is in the leader\u2019s battle');
+await playOut(partyBattle, [ana, ben]);
+for (const p of [ana, ben]) {
+  const r = (await rpc(p.token, 'battle_get', { battleId: partyBattle })).body.result;
+  assert.equal(r?.outcome, 'victory', JSON.stringify(r));
+  assert.ok(r.xp > 0);
+  inv = (await rpc(p.token, 'inventory_get')).body;
+  assert.equal(inv.currency, before[p.userId] + 2, 'every member is paid');
+}
+ok('the party leader starts a battle with members there; everyone is rewarded');
+
+// Remote party card: ben (ana's friend) offers to join; ana spends a card.
+res = await rpc(ana.token, 'party_leave');
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(admin, 'admin_card_upsert', {
+  seasonId: season.id,
+  kind: 'remote_party',
+  name: `Test Remote Card ${randomUUID().slice(0, 4)}`,
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+await grantToDeck(ana, res.body.card.id, 1);
+res = await rpc(cal.token, 'remote_ready', { leaderId: ana.userId });
+assert.equal(res.status, 400, 'only friends join remotely');
+await standAt(ben, east(3000));
+res = await rpc(ben.token, 'remote_ready', { leaderId: ana.userId });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.offer?.leaderId, ana.userId);
+res = await rpc(ana.token, 'remote_get');
+assert.deepEqual(
+  res.body.ready.map((f) => f.userId),
+  [ben.userId],
+);
+assert.equal(res.body.cardsInDeck, 1);
+const usesBefore = res.body.usesLeft;
+// A short turn limit, to see a stalled turn played as a Defend.
+res = await rpc(admin, 'admin_settings_get', { seasonId: season.id });
+const settingsBefore = res.body.overrides;
+res = await rpc(admin, 'admin_settings_set', {
+  seasonId: season.id,
+  settings: { ...settingsBefore, battleTurnSeconds: 10 },
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(ana.token, 'battle_start', envelope({ lairId: lairs[1].id, remote: [ben.userId] }));
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.equal(res.body.joined.length, 1, JSON.stringify(res.body.joined));
+const remoteBattle = res.body.battleId;
+res = await rpc(ben.token, 'battle_get');
+assert.equal(res.body.battleId, remoteBattle);
+const stalled = res.body.battle.awaiting;
+const v0 = res.body.version;
+await new Promise((r) => setTimeout(r, 11_000));
+res = await rpc(ana.token, 'battle_get');
+assert.ok(res.body.version > v0, 'an overdue turn is played for the stalled player');
+assert.ok(
+  res.body.battle.events.some((e) => e.type === 'defend' && e.actor === stalled),
+  JSON.stringify(res.body.battle.events),
+);
+res = await rpc(admin, 'admin_settings_set', { seasonId: season.id, settings: settingsBefore });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+await playOut(remoteBattle, [ana, ben]);
+res = await rpc(ana.token, 'remote_get');
+assert.equal(res.body.cardsInDeck, 0, 'the card is spent');
+assert.equal(res.body.usesLeft, usesBefore - 1);
+assert.deepEqual(res.body.ready, [], 'an offer is used once');
+ok('a remote party card brings in a friend who offered to join; a stalled turn becomes a Defend');
+
+for (const [id, payload] of [
+  ...lairs.map((l) => ['admin_lair_delete', { id: l.id }]),
+  ['admin_monster_delete', { id: golem.id }],
+]) {
+  res = await rpc(admin, id, payload);
+  assert.equal(res.status, 200, `${id}: ${JSON.stringify(res.body)}`);
+}
 
 console.log(`All ${step} checks passed.`);
