@@ -3,7 +3,7 @@ import XCTest
 
 final class AppModelTests: XCTestCase {
     private func account(phone: Bool, required: Bool, attested: Bool) -> AccountResponse {
-        AccountResponse(userId: "u", phoneVerified: phone, attestationRequired: required, attested: attested)
+        AccountResponse(userId: "u", phoneVerified: phone, attestationRequired: required, attested: attested, ghost: false)
     }
 
     @MainActor

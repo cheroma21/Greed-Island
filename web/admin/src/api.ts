@@ -112,6 +112,8 @@ export interface Settings {
   engageMeters: number;
   locationMaxAgeSeconds: number;
   battleIdleMinutes: number;
+  proximityMeters: number;
+  proofMaxAgeSeconds: number;
 }
 
 export interface SettingsResult {
@@ -162,6 +164,20 @@ export interface SealedBundle {
   nonce: string;
   key: string;
   sha256: string;
+}
+
+export interface Report {
+  id: string;
+  reason: string;
+  note: string;
+  status: 'open' | 'resolved';
+  resolution: string | null;
+  reporter: { userId: string; username: string };
+  target: { userId: string; username: string };
+  /** Every report ever filed against the target. */
+  targetReports: number;
+  createdAt: string;
+  resolvedAt: string | null;
 }
 
 export type ContentKind = 'loot' | 'monster' | 'habitat' | 'exclusion' | 'lair';
@@ -278,6 +294,11 @@ export class AdminApi {
   saveChallenge = (input: Record<string, unknown>) =>
     this.rpc<{ challenge: Challenge }>('admin_challenge_upsert', input).then((r) => r.challenge);
   deleteChallenge = (id: string) => this.rpc<{ deleted: string }>('admin_challenge_delete', { id });
+
+  reports = (status: Report['status']) =>
+    this.rpc<{ reports: Report[] }>('admin_report_list', { status }).then((r) => r.reports);
+  resolveReport = (id: string, resolution: string) =>
+    this.rpc<{ resolved: string }>('admin_report_resolve', { id, resolution });
 
   /** Lists one kind of world content for a season. */
   async content(kind: ContentKind, seasonId: string): Promise<ContentRow[]> {

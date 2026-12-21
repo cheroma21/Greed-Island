@@ -13,6 +13,8 @@ const LABELS: Record<keyof Settings, string> = {
   engageMeters: 'Fight range (m)',
   locationMaxAgeSeconds: 'Location stale after (s)',
   battleIdleMinutes: 'Idle battle closes after (min)',
+  proximityMeters: 'Together in person within (m)',
+  proofMaxAgeSeconds: 'Bluetooth proof lasts (s)',
 };
 
 export function SettingsPage({ season }: { season: Season }) {

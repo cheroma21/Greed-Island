@@ -12,6 +12,7 @@ struct GameMapView: View {
     @State private var selected: Selection?
     @State private var showingChallengeList = false
     @State private var showingChallenge = false
+    @State private var showingPeople = false
 
     /// A monster or lair the player tapped, waiting for "Fight".
     enum Selection: Identifiable, Equatable {
@@ -33,8 +34,21 @@ struct GameMapView: View {
 
     var body: some View {
         let location = model.location
+        let social = model.social
         ZStack(alignment: .top) {
             Map(position: $camera, interactionModes: [.zoom, .rotate, .pitch]) {
+                // Activity heat sits under everything else. Thin areas are never shown.
+                if let heat = social.heat {
+                    ForEach(heat.zones) { zone in
+                        MapCircle(center: CLLocationCoordinate2D(latitude: zone.lat, longitude: zone.lng), radius: heat.radiusMeters)
+                            .foregroundStyle(HeatStyle.color(zone.level).opacity(0.22))
+                    }
+                }
+                ForEach(social.positions) { friend in
+                    Annotation(friend.username, coordinate: CLLocationCoordinate2D(latitude: friend.lat, longitude: friend.lng)) {
+                        FriendMarker()
+                    }
+                }
                 if let coordinate = location.coordinate {
                     Annotation("You", coordinate: coordinate, anchor: .center) {
                         AvatarMarker()
@@ -77,6 +91,28 @@ struct GameMapView: View {
             }
             .accessibilityLabel("Binder and Deck")
             .padding()
+        }
+        .overlay(alignment: .topTrailing) {
+            Button { showingPeople = true } label: {
+                Image(systemName: social.ghost ? "eye.slash.circle.fill" : "person.2.circle.fill")
+                    .font(.largeTitle)
+                    .overlay(alignment: .topTrailing) {
+                        if !social.nearby.isEmpty || !social.requests.isEmpty {
+                            Text("\(social.nearby.count + social.requests.count)")
+                                .font(.caption2.bold())
+                                .padding(4)
+                                .background(.red, in: Circle())
+                                .foregroundStyle(.white)
+                        }
+                    }
+            }
+            .accessibilityLabel(social.ghost ? "People, ghost mode on" : "People")
+            .padding()
+            .padding(.top, 60)
+        }
+        .sheet(isPresented: $showingPeople) {
+            PeopleView(model: social)
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showingCards) {
             InventoryView(model: model.inventory)
@@ -132,6 +168,7 @@ struct GameMapView: View {
         .overlay(alignment: .bottomTrailing) {
             Menu {
                 Button("Recenter") { camera = .userLocation(fallback: .region(Self.batonRouge)) }
+                Toggle("Ghost mode", isOn: Binding(get: { social.ghost }, set: { on in Task { await social.setGhost(on) } }))
                 Button("Sign out", role: .destructive) { Task { await model.signOut() } }
             } label: {
                 Image(systemName: "ellipsis.circle.fill").font(.largeTitle)
@@ -143,10 +180,12 @@ struct GameMapView: View {
             location.start()
             model.spawns.start()
             model.challenges.start()
+            social.start()
         }
         .onDisappear {
             model.spawns.stop()
             model.challenges.stop()
+            social.stop()
         }
         .task {
             // Reopen a battle left running when the app was closed.
@@ -165,6 +204,25 @@ private struct AvatarMarker: View {
             Circle().fill(.orange.opacity(0.25)).frame(width: 44, height: 44)
             Circle().fill(.orange).frame(width: 22, height: 22)
                 .overlay(Circle().stroke(.white, lineWidth: 3))
+        }
+    }
+}
+
+private struct FriendMarker: View {
+    var body: some View {
+        Image(systemName: "person.circle.fill")
+            .font(.system(size: 28))
+            .foregroundStyle(.white, .blue)
+            .shadow(radius: 3)
+    }
+}
+
+private enum HeatStyle {
+    static func color(_ level: HeatZones.Zone.Level) -> Color {
+        switch level {
+        case .low: return .yellow
+        case .medium: return .orange
+        case .high: return .red
         }
     }
 }

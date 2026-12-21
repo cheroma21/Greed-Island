@@ -142,9 +142,13 @@ remote players to one battle).
 - **Strangers** appear only in a short-range Bluetooth "nearby" list, showing username
   and level. They never appear as a map dot.
 - **Heat zones** on the map show general activity.
-- **Ghost mode** is always available. While hidden, a player can't start PvP or trades.
+- **Ghost mode** is always available. A hidden player vanishes from friends' maps and
+  from everyone's nearby list, and their phone stops broadcasting over Bluetooth.
+  While hidden, a player can't start PvP or trades.
 - **Key card counts are never public.**
-- **Block and report** are available everywhere.
+- **Block and report** are available everywhere. Blocking hides both players from each
+  other: nearby lists, friends' maps, parties, trades and battles. Reports go to the
+  Game Masters, and the reported player isn't told who sent them.
 - **Safe zones:** PvP is disabled at nonprofit partner sites, schools, hospitals and
   places of worship.
 - **Speed lock:** no gameplay above roughly 15 mph.

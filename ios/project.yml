@@ -29,6 +29,9 @@ targets:
         NSLocationWhenInUseUsageDescription: >-
           Greed Island is played around Baton Rouge. Your location shows you on the map
           and proves you are at challenge sites.
+        NSBluetoothAlwaysUsageDescription: >-
+          Greed Island uses Bluetooth to find players right next to you, so you can form
+          parties, trade and battle in person. Only short-lived codes are exchanged.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     entitlements:

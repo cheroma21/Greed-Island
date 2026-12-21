@@ -1,11 +1,13 @@
 import { configFromContext } from '../core/config';
 import { loadAccount, requireUserId } from './context';
+import { isGhost } from './presence';
 
 export interface AccountResponse {
   userId: string;
   phoneVerified: boolean;
   attestationRequired: boolean;
   attested: boolean;
+  ghost: boolean;
 }
 
 /** What the client needs to route the player through onboarding. */
@@ -27,6 +29,7 @@ export function rpcAccountGet(
     phoneVerified: account.phoneVerified,
     attestationRequired,
     attested: keys.length > 0,
+    ghost: isGhost(nk, userId),
   };
   return JSON.stringify(response);
 }

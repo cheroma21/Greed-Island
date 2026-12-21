@@ -7,6 +7,8 @@ struct AccountResponse: Decodable, Equatable, Sendable {
     let phoneVerified: Bool
     let attestationRequired: Bool
     let attested: Bool
+    /// Optional so older servers (and test fixtures) without it still decode.
+    let ghost: Bool?
 }
 
 /// Drives onboarding: sign in → verify phone → attest device → play.
@@ -34,6 +36,7 @@ final class AppModel {
     let battle: BattleModel
     let challenges: ChallengesModel
     let challenge: ChallengeModel
+    let social: SocialModel
 
     init(config: ServerConfig) {
         let client = NakamaClient(config: config)
@@ -46,6 +49,7 @@ final class AppModel {
         self.battle = BattleModel(client: client, signer: attest)
         self.challenges = ChallengesModel(client: client)
         self.challenge = ChallengeModel(client: client, signer: attest)
+        self.social = SocialModel(client: client, signer: attest)
     }
 
     /// Chooses the next screen from the server's view of the account.
@@ -67,6 +71,7 @@ final class AppModel {
         do {
             let account = try await client.rpc("account_get", payload: EmptyPayload(), as: AccountResponse.self)
             phase = Self.phase(for: account)
+            social.applyAccount(ghost: account.ghost ?? false)
         } catch let error as NakamaError where error.isUnauthenticated {
             phase = .signedOut
         } catch {
@@ -120,6 +125,7 @@ final class AppModel {
         challenges.stop()
         battle.reset()
         challenge.reset()
+        social.reset()
         await client.signOut()
         await attestService.forgetKey()
         phase = .signedOut

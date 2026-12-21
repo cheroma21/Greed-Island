@@ -62,6 +62,17 @@ import { rpcHealthcheck } from './rpc/healthcheck';
 import { rpcInventoryGet, rpcInventoryMove } from './rpc/inventory';
 import { rpcLocationReport } from './rpc/location';
 import { rpcPhoneConfirm, rpcPhoneStart } from './rpc/phone';
+import {
+  rpcAdminReportList,
+  rpcAdminReportResolve,
+  rpcFriendsPositions,
+  rpcGhostSet,
+  rpcHeatZones,
+  rpcNearby,
+  rpcProximityReport,
+  rpcProximityToken,
+  rpcReportPlayer,
+} from './rpc/presence';
 import { rpcSpawnsNearby } from './rpc/spawns';
 
 function InitModule(
@@ -132,6 +143,15 @@ function InitModule(
   initializer.registerRpc('admin_challenge_list', rpcAdminChallengeList);
   initializer.registerRpc('admin_challenge_upsert', rpcAdminChallengeUpsert);
   initializer.registerRpc('admin_challenge_delete', rpcAdminChallengeDelete);
+  initializer.registerRpc('proximity_token', rpcProximityToken);
+  initializer.registerRpc('proximity_report', rpcProximityReport);
+  initializer.registerRpc('nearby', rpcNearby);
+  initializer.registerRpc('ghost_set', rpcGhostSet);
+  initializer.registerRpc('friends_positions', rpcFriendsPositions);
+  initializer.registerRpc('heat_zones', rpcHeatZones);
+  initializer.registerRpc('report_player', rpcReportPlayer);
+  initializer.registerRpc('admin_report_list', rpcAdminReportList);
+  initializer.registerRpc('admin_report_resolve', rpcAdminReportResolve);
 
   logger.info(
     'greed-island modules loaded (v%s, env=%s, sms=%s, attest=%s, devAuth=%s)',

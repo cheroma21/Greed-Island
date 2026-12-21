@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// End-to-end check of the Phase 1-4 server flow against a running local stack
+// End-to-end check of the Phase 1-5 server flow against a running local stack
 // (`npm run dev:up`). Uses only dev-mode features: device auth, console SMS
 // (code 000000) and ATTEST_MODE=off.
 import assert from 'node:assert/strict';
@@ -684,5 +684,150 @@ for (const c of [riddle, echo, chain]) {
 res = await rpc(hunter, 'challenges_here');
 assert.ok(!res.body.challenges.some((c) => [riddle.id, echo.id, chain.id].includes(c.challengeId)));
 ok('played challenges can be paused but not deleted');
+
+console.log('Phase 5 e2e: presence, proximity, friends, ghost, heat, reports');
+
+async function api(token, method, path) {
+  const res = await fetch(`${HOST}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return { status: res.status, body: await res.text() };
+}
+
+/** A signed-in player with a verified phone. */
+async function newPlayer() {
+  const t = await authenticate();
+  const p = randomPhone();
+  assert.equal((await rpc(t, 'phone_start', { phone: p })).status, 200);
+  assert.equal((await rpc(t, 'phone_confirm', { phone: p, code: '000000' })).status, 200);
+  const me = await rpc(t, 'account_get');
+  return { token: t, userId: me.body.userId };
+}
+
+async function standAt(player, point) {
+  const r = await rpc(
+    player.token,
+    'location_report',
+    envelope({ samples: [{ ...point, accuracy: 5, ts: Date.now() }] }),
+  );
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+}
+
+// Somewhere else in town, so earlier checks don't crowd this cell.
+const PLAZA = { lat: 30.4021, lng: -91.1102 };
+const east = (m) => ({ lat: PLAZA.lat, lng: PLAZA.lng + m / 96_000 });
+const ana = await newPlayer();
+const ben = await newPlayer();
+const cal = await newPlayer();
+await standAt(ana, PLAZA);
+await standAt(ben, east(10));
+await standAt(cal, east(20));
+
+const tokenOf = async (player) => {
+  const r = await rpc(player.token, 'proximity_token');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return r.body;
+};
+const anaTok = await tokenOf(ana);
+assert.match(anaTok.token, /^[0-9a-z]{8}$/);
+assert.equal((await tokenOf(ana)).token, anaTok.token, 'a token is reused until it rotates');
+assert.ok(anaTok.serviceUuid);
+const benTok = await tokenOf(ben);
+const sight = (player, tok) =>
+  rpc(
+    player.token,
+    'proximity_report',
+    envelope({ sightings: [{ token: tok, seenAt: Date.now(), rssi: -58 }] }),
+  );
+
+res = await sight(ana, benTok.token);
+assert.equal(res.status, 200, JSON.stringify(res.body));
+let entry = res.body.nearby.find((n) => n.userId === ben.userId);
+assert.ok(entry, 'a sighted player is in the nearby list');
+assert.equal(entry.together, false, 'one-way sightings prove nothing');
+assert.deepEqual(Object.keys(entry).sort(), [
+  'friend',
+  'level',
+  'reason',
+  'together',
+  'userId',
+  'username',
+]);
+res = await sight(ben, anaTok.token);
+entry = res.body.nearby.find((n) => n.userId === ana.userId);
+assert.equal(entry.together, true, JSON.stringify(entry));
+res = await sight(ben, 'zzzz0000');
+assert.equal(res.status, 200);
+ok('BLE tokens prove two players are together only when both phones saw each other');
+
+await standAt(cal, east(400));
+const calTok = await tokenOf(cal);
+await sight(cal, anaTok.token);
+res = await sight(ana, calTok.token);
+entry = res.body.nearby.find((n) => n.userId === cal.userId);
+assert.equal(entry.together, false);
+assert.match(entry.reason, /in person/);
+await standAt(cal, east(20));
+ok('mutual sightings with GPS positions too far apart are not proof');
+
+assert.equal((await api(ana.token, 'POST', `/v2/friend?ids=${ben.userId}`)).status, 200);
+assert.equal((await api(ben.token, 'POST', `/v2/friend?ids=${ana.userId}`)).status, 200);
+res = await rpc(ana.token, 'friends_positions');
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const benPos = res.body.friends.find((f) => f.userId === ben.userId);
+assert.ok(benPos && Math.abs(benPos.lat - PLAZA.lat) < 1e-4);
+assert.ok(!res.body.friends.some((f) => f.userId === cal.userId), 'strangers are never on the map');
+res = await rpc(ana.token, 'nearby');
+assert.equal(res.body.nearby.find((n) => n.userId === ben.userId)?.friend, true);
+ok('friends see each other\u2019s positions; strangers only appear in the nearby list');
+
+res = await rpc(ben.token, 'ghost_set', { ghost: true });
+assert.deepEqual(res.body, { ghost: true });
+assert.equal((await rpc(ben.token, 'account_get')).body.ghost, true);
+assert.equal((await tokenOf(ben)).token, null, 'ghosts advertise nothing');
+res = await rpc(ana.token, 'friends_positions');
+assert.ok(!res.body.friends.some((f) => f.userId === ben.userId));
+res = await rpc(ana.token, 'nearby');
+assert.ok(!res.body.nearby.some((n) => n.userId === ben.userId));
+res = await sight(ana, benTok.token);
+assert.ok(!res.body.nearby.some((n) => n.userId === ben.userId), 'an old token stops resolving');
+await rpc(ben.token, 'ghost_set', { ghost: false });
+ok('ghost mode hides a player from friends, the nearby list and Bluetooth');
+
+res = await rpc(ana.token, 'heat_zones');
+assert.equal(res.status, 200, JSON.stringify(res.body));
+const cell = (v) => Math.round(v / res.body.cellDegrees) * res.body.cellDegrees;
+const zone = res.body.zones.find(
+  (z) => Math.abs(z.lat - cell(PLAZA.lat)) < 1e-6 && Math.abs(z.lng - cell(PLAZA.lng)) < 1e-6,
+);
+assert.ok(zone, JSON.stringify(res.body));
+assert.ok(['low', 'medium', 'high'].includes(zone.level));
+assert.ok(!('players' in zone), 'heat zones never give a head count');
+ok('heat zones show activity as a level, only where 3+ players were');
+
+res = await sight(ana, calTok.token);
+assert.ok(res.body.nearby.some((n) => n.userId === cal.userId));
+assert.equal((await api(cal.token, 'POST', `/v2/friend/block?ids=${ana.userId}`)).status, 200);
+res = await rpc(ana.token, 'nearby');
+assert.ok(!res.body.nearby.some((n) => n.userId === cal.userId), 'blocking hides both ways');
+res = await rpc(cal.token, 'report_player', {
+  userId: ana.userId,
+  reason: 'harassment',
+  note: 'test report',
+});
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(cal.token, 'report_player', { userId: ana.userId, reason: 'rude' });
+assert.equal(res.status, 400);
+res = await rpc(admin, 'admin_report_list', {});
+const report = res.body.reports.find((r) => r.reporter.userId === cal.userId);
+assert.equal(report?.target.userId, ana.userId);
+res = await rpc(admin, 'admin_report_resolve', { id: report.id, resolution: 'test resolution' });
+assert.equal(res.status, 200, JSON.stringify(res.body));
+res = await rpc(admin, 'admin_report_resolve', { id: report.id, resolution: 'again' });
+assert.equal(res.status, 404);
+res = await rpc(ana.token, 'admin_report_list', {});
+assert.equal(res.status, 403);
+ok('blocking hides players from each other; reports reach the review queue');
 
 console.log(`All ${step} checks passed.`);

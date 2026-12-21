@@ -20,6 +20,10 @@ export interface SeasonSettings {
   locationMaxAgeSeconds: number;
   /** An idle battle is closed (as fled) after this many minutes. */
   battleIdleMinutes: number;
+  /** Two players count as together within this GPS distance (plus a mutual BLE sighting). */
+  proximityMeters: number;
+  /** A BLE sighting proves proximity for this long. */
+  proofMaxAgeSeconds: number;
 }
 
 export const DEFAULT_SETTINGS: SeasonSettings = {
@@ -33,6 +37,8 @@ export const DEFAULT_SETTINGS: SeasonSettings = {
   engageMeters: 60,
   locationMaxAgeSeconds: 120,
   battleIdleMinutes: 10,
+  proximityMeters: 50,
+  proofMaxAgeSeconds: 180,
 };
 
 const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
@@ -46,6 +52,8 @@ const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
   engageMeters: [10, 500],
   locationMaxAgeSeconds: [15, 900],
   battleIdleMinutes: [1, 120],
+  proximityMeters: [10, 200],
+  proofMaxAgeSeconds: [30, 900],
 };
 
 /** Merges stored overrides over the defaults, ignoring anything unknown or out of range. */

@@ -109,6 +109,24 @@ actor NakamaClient {
         }
     }
 
+    /// Calls one of Nakama's own REST endpoints (friends, blocks) with the session token.
+    func restData(_ method: String, path: String, query: [URLQueryItem] = []) async throws -> Data {
+        let current = try await refreshIfNeeded()
+        var request = makeRequest(path: path, query: query)
+        request.httpMethod = method
+        request.setValue("Bearer \(current.token)", forHTTPHeaderField: "Authorization")
+        do {
+            return try await send(request)
+        } catch let error as NakamaError where error.isUnauthenticated {
+            setSession(nil)
+            throw error
+        }
+    }
+
+    func rest<Response: Decodable>(_ method: String, path: String, query: [URLQueryItem] = [], as _: Response.Type = Response.self) async throws -> Response {
+        try decode(Response.self, from: try await restData(method, path: path, query: query))
+    }
+
     // MARK: Plumbing
 
     private var basicAuth: String {

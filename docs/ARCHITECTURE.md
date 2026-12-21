@@ -78,7 +78,7 @@ The system design for the game described in [GAME_DESIGN.md](GAME_DESIGN.md).
   Features/Shop/           shops, StoreKit 2 skins
   Core/Networking/         Nakama client wrapper, RPC types
   Core/Location/           location pipeline, speed lock, sample batching
-  Core/Proximity/          BLE token advertise/scan, NearbyInteraction
+  Core/Proximity/          BLE token advertise/scan, sighting buffer (UWB later)
   Core/Integrity/          App Attest key + assertions
 /server/
   modules/                 Nakama TypeScript runtime modules (built to one JS bundle)
@@ -137,7 +137,8 @@ tables below are custom, created by migrations and accessed from modules with
 
 | Table | Key columns |
 |---|---|
-| `players` | user_id, season_id, level, xp, hp, mp, currency, deck_slots, deck_frozen, ghost_mode, flags |
+| `accounts` | user_id, phone, attestation state, ghost (per account, not per season) |
+| `players` | user_id, season_id, level, xp, hp, mp, currency, deck_slots, deck_frozen, flags |
 | `card_instances` | id, card_def_id, owner_user_id (null once consumed), zone (binder/deck), acquired_via (challenge/trade/battle/shop/drop/admin/finale), acquired_at, trade_locked_until, consumed_at |
 | `stacks` | user_id, card_def_id, zone, qty. Fungible unlimited Commons, so they don't need one row per copy |
 | `supply` | card_def_id, cap, issued, burned, topups. **Available = cap + topups − issued + burned** |
@@ -147,9 +148,11 @@ tables below are custom, created by migrations and accessed from modules with
 | `battles` | id, kind (pve/pvp), user_id, source (roamer/lair), source_ref, seed (never sent to clients), state (jsonb: combatants, used and spent cards, contribution), actions (jsonb log), version, status (active/victory/defeat/fled/expired), result, expires_at |
 | `spawn_defeats`, `lair_defeats` | which roaming spawns a player has beaten (hidden for them), and lair wins (for respawn timers) |
 | `trades` | id, a_user, b_user, a_offer, b_offer, state, proximity_proof_id |
-| `friendships`, `blocks`, `reports` | social graph and moderation |
+| friends and blocks | Nakama's own `user_edge` (state 0 friends, 1 invite sent, 2 invite received, 3 blocked), managed through Nakama's friend API |
+| `reports` | id, reporter, target, reason, note, status (open/resolved), resolution, resolved_by |
 | `location_samples` | user_id, ts, point, accuracy, speed, flags (simulated, accessory). Rolling 30-day retention |
-| `proximity_proofs` | id, user_a, user_b, ts, method (ble/uwb), evidence, verdict |
+| `ble_tokens` | token (8 chars, base36), user_id, issued_at, expires_at |
+| `sightings` | observer, observed, seen_at, rssi, distance_m: the latest Bluetooth sighting per ordered pair. A proximity proof is computed from these and the verified locations when needed (§7.2) |
 | `finales` | id, season_id, triggered_by_user, triggered_at, starts_at, state |
 | `finale_answers` | finale_id, user_id, ordinal, choice, server_received_at, latency_ms, correct |
 | `iap_transactions` | user_id, original_transaction_id, product_id, state |
@@ -306,9 +309,9 @@ client: purges bundle from memory/cache
   foreground and sends them with `isSimulatedBySoftware` / `isProducedByAccessory`
   flags. The server records them, enforces the speed lock and computes risk
   signals (§7.1).
-- **Friends' positions:** when a player moves, Nakama realtime streams their position
-  to online friends and party members, unless the player is in ghost mode.
-- **Heat zones:** a cron job aggregates the last hour's samples into coarse cells
+- **Friends' positions:** friends and party members see each other's verified
+  position, unless the player is in ghost mode (polled for now, §4.16).
+- **Heat zones:** the server aggregates the last hour's samples into coarse cells
   (about 500 m) with an activity score. Cells with fewer than 3 players are hidden
   to avoid identifying anyone.
 - **Nearby strangers:** discovered **only** through BLE (§7.2). The server turns a
@@ -559,6 +562,37 @@ ledger or an `admin_audit` table.
   answers go in a separate box and are never shown again. Played challenges can be
   paused but not deleted.
 
+### 4.16 Phase 5 implementation notes
+
+- **Bluetooth tokens:** `proximity_token` hands out an 8-character base36 code valid
+  for 90 s and reused for 60 s. The app advertises it as the BLE local name under the
+  game's service UUID (`BLE_SERVICE_UUID`) and scans for that UUID, foreground only.
+  In ghost mode there is no token, and going ghost deletes the current one.
+- **Sightings:** every ~20 s the app sends what it heard to `proximity_report`
+  (attested): `{ sightings: [{ token, seenAt, rssi }] }`, at most 50, newest per
+  token. A sighting counts only if the token was valid at `seenAt` and belongs to
+  someone else. The latest sighting per ordered pair is kept in `game.sightings`.
+- **Proof (§7.2):** `togetherProblem(a, b)` returns null or the reason in the player's
+  words. Both phones must have seen each other within `proofMaxAgeSeconds` (default
+  180), neither may be speed locked or have a location older than that, and the
+  verified positions must be within `proximityMeters` (default 50). No proof rows are
+  stored: parties, trades and PvP call `requireTogether` at the moment it matters.
+  UWB distance is accepted by the API but not used yet; the app sends RSSI only.
+- **Nearby list:** `nearby` (and the `proximity_report` reply) returns players seen in
+  either direction in the last 2 minutes: username, level, friend flag, and whether
+  you are proven together (or why not). Never a position. Ghosts and blocked players
+  (either direction) are left out.
+- **Friends:** Nakama's built-in friend API and `user_edge`, called by the app over
+  Nakama REST. `friends_positions` polls friends' last verified positions (updated
+  within 15 min, not ghost) rather than streaming them over realtime; a stream can
+  replace it later without changing the rules.
+- **Heat zones:** `heat_zones` aggregates the last hour of real (not simulated) samples
+  within 5 km of the player into ~500 m cells on request, hides cells with fewer than
+  3 distinct players, and returns a level (low/medium/high) instead of a count.
+- **Reports:** `report_player` (20 per day per reporter) feeds the console's Reports
+  page, where a Game Master resolves each one with a note (audited).
+- **Ghost:** `ghost_set`; the value is in `account_get` and survives seasons.
+
 ## 5. iOS client
 
 - **Architecture:** SwiftUI + `@Observable` view-models per feature, a thin
@@ -645,7 +679,7 @@ ledger or an `admin_audit` table.
 
 1. The server issues each device a short-lived rotating BLE token (~60 s).
 2. Devices advertise their own token and report the tokens they observe, with RSSI
-   and, where available, UWB distance.
+   and, where available, UWB distance (UWB isn't used yet; see §4.16).
 3. A proof is valid only when **both** devices reported each other within the same
    window **and** their verified GPS positions fall within about 50 m.
 4. Proofs expire after a few minutes. Group challenges need a fresh proof from every
