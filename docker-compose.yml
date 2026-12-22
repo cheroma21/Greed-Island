@@ -70,6 +70,26 @@ services:
       timeout: 5s
       retries: 20
 
+  # Writes AI character replies. Locally it uses canned replies, so no API key is needed.
+  # To try real ones: NPC_BACKEND=claude, NPC_MODELS and ANTHROPIC_API_KEY in your shell.
+  npc:
+    image: node:22-alpine
+    command: ['node', '/app/main.js']
+    environment:
+      GI_ENV: dev
+      PORT: '8082'
+      NPC_TOKEN: dev-npc-token
+      NPC_BACKEND: ${NPC_BACKEND:-stand-in}
+      NPC_MODELS: ${NPC_MODELS:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./services/npc/dist:/app:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8082/healthz']
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
   nakama:
     image: heroiclabs/nakama:3.43.0
     entrypoint:
@@ -96,6 +116,8 @@ services:
       migrate:
         condition: service_completed_successfully
       integrity:
+        condition: service_healthy
+      npc:
         condition: service_healthy
 
   # Timetabled server jobs (monthly supply top-up). Dev http_key only.

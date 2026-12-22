@@ -220,6 +220,8 @@ remote players to one battle).
 - Players learn through other players and through NPCs:
   - **AI NPCs** are pinned to real locations. Each has a strict knowledge sheet
     holding only hints.
+    A character may give each player one small gift of Commons, never a Key card. Each
+    player gets a limited number of messages per character per day.
   - **Human NPCs** are partner staff.
 - No information is for sale. There is no global in-app chat.
 

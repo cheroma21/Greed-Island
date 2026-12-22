@@ -131,6 +131,7 @@ th {
 }
 
 .content-section textarea {
+  box-sizing: border-box;
   font-family: ui-monospace, monospace;
   width: 100%;
 }

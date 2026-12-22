@@ -152,7 +152,7 @@ export function parseQty(v: unknown, max = 10000): number {
   return v;
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function parseUuid(v: unknown, field: string): string {
   if (typeof v !== 'string' || !UUID_RE.test(v)) throw invalid(`${field} must be a UUID`);

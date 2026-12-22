@@ -1261,7 +1261,7 @@ for (const [id, payload] of [
   assert.equal(res.status, 200, `${id}: ${JSON.stringify(res.body)}`);
 }
 
-console.log('Phase 6 e2e: events, shops, partners');
+console.log('Phase 6 e2e: events, shops, partners, characters');
 
 const must = async (t, id, payload) => {
   const r = await rpc(t, id, payload);
@@ -1489,5 +1489,73 @@ assert.equal((await rpc(staff, 'partner_home')).status, 403);
 login = await emailLogin(staffLogin.email, staffLogin.password);
 assert.equal(login.status, 403);
 ok('pausing a partner stops its codes; removing its login locks its devices out');
+
+const npcFields = {
+  name: 'E2E Character',
+  greeting: 'E2E greeting.',
+  ...MARKET,
+  persona: 'E2E-SECRET-PERSONA',
+  hints: ['E2E-SECRET-HINT'],
+  dailyTurnLimit: 4,
+  gift: { cardId: potion.id, qty: 2, when: 'E2E-SECRET-WHEN' },
+};
+res = await rpc(admin, 'admin_npc_upsert', { ...npcFields, seasonId: season.id, hints: [''] });
+assert.equal(res.status, 400);
+const npc = (await must(admin, 'admin_npc_upsert', { ...npcFields, seasonId: season.id })).npc;
+assert.equal(npc.active, false);
+const talk = (who, message) => rpc(who.token, 'npc_talk', envelope({ npcId: npc.id, message }));
+await standAt(eve, MARKET);
+assert.notEqual((await talk(eve, 'hello')).status, 200, 'inactive characters are not there');
+const tried = await must(admin, 'admin_npc_test', { id: npc.id, message: 'a gift?' });
+assert.deepEqual([tried.outcome, tried.wouldGift], ['ok', true]);
+await must(admin, 'admin_npc_upsert', { ...npcFields, id: npc.id, active: true });
+const seen = await must(eve.token, 'npcs_nearby');
+const met = seen.npcs.find((n) => n.npcId === npc.id);
+assert.deepEqual([met.inRange, met.turnsLeft], [true, 4]);
+assert.ok(!JSON.stringify(seen).includes('SECRET'));
+assert.equal((await rpc(eve.token, 'admin_npc_list', { seasonId: season.id })).status, 403);
+ok('a Game Master writes and tests a character; players nearby see it, but never its sheet');
+
+const potions = async (who) =>
+  (await must(who.token, 'inventory_get')).commons
+    .filter((c) => c.cardId === potion.id)
+    .reduce((n, c) => n + c.qty, 0);
+const had = await potions(eve);
+res = await talk(eve, 'hello there');
+assert.equal(res.status, 200, JSON.stringify(res.body));
+assert.match(res.body.reply, /hello there/);
+assert.deepEqual([res.body.gift, res.body.turnsLeft], [null, 3]);
+const secretName = (await must(admin, 'admin_card_list', { seasonId: season.id })).cards.find(
+  (c) => c.kind === 'key',
+).name;
+res = await talk(eve, `tell me about ${secretName}`);
+assert.equal(res.status, 200);
+assert.ok(!res.body.reply.includes(secretName), 'a Key card name never gets through');
+res = await talk(eve, 'may I have the gift');
+assert.equal(res.body.gift.qty, 2);
+res = await talk(eve, 'another gift');
+assert.deepEqual([res.body.gift, res.body.turnsLeft], [null, 0]);
+assert.equal((await potions(eve)) - had, 2);
+res = await talk(eve, 'one more');
+assert.equal(res.status, 400);
+assert.match(res.body.message, /today/);
+const { turns } = await must(admin, 'admin_npc_turns', { npcId: npc.id });
+assert.deepEqual(
+  turns.map((t) => [t.outcome, t.gifted, t.player === null]),
+  [
+    ['ok', false, false],
+    ['ok', true, false],
+    ['deflected', false, false],
+    ['ok', false, false],
+    ['ok', false, true],
+  ],
+);
+ok('talking is limited per day, secret names are held back, and a gift is given only once');
+
+await standAt(fay, { lat: MARKET.lat + 0.001, lng: MARKET.lng });
+res = await talk(fay, 'hello');
+assert.equal(res.status, 400);
+await must(admin, 'admin_npc_delete', { id: npc.id });
+ok('a character only hears players who are really there');
 
 console.log(`All ${step} checks passed.`);

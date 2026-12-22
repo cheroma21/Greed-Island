@@ -12,6 +12,8 @@ socket:
   server_key: defaultkey
   # Encrypted challenge bundles (up to 4 MB, base64 in the request) are uploaded by RPC.
   max_request_size_bytes: 8388608
+  # npc_talk waits for a model reply (up to 25 s); the default of 10 s would cut it off.
+  write_timeout_ms: 30000
 runtime:
   path: /nakama/data/modules
   js_entrypoint: build/index.js
@@ -24,6 +26,8 @@ runtime:
     - ATTEST_MODE=off # the Simulator can't do App Attest
     - INTEGRITY_URL=http://integrity:8081
     - INTEGRITY_TOKEN=dev-integrity-token
+    - NPC_URL=http://npc:8082
+    - NPC_TOKEN=dev-npc-token
 social:
   apple:
     # Placeholder until the Apple Developer account exists. Must match the app's bundle ID.

@@ -78,6 +78,17 @@ const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
     code: Codes.FAILED_PRECONDITION,
     message: 'you need a remote party card in your Deck',
   },
+  npc_not_found: { code: Codes.NOT_FOUND, message: 'nobody here can hear you' },
+  npc_busy: { code: Codes.FAILED_PRECONDITION, message: 'wait for an answer first' },
+  npc_turns_used: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'they have nothing more to say to you today',
+  },
+  npc_ceiling: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'nobody is in the mood to talk today. Try again tomorrow',
+  },
+  npc_turn_closed: { code: Codes.ABORTED, message: 'that conversation has moved on' },
   partner_paused: {
     code: Codes.FAILED_PRECONDITION,
     message: 'this place isn\u2019t hosting challenges right now',

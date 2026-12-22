@@ -4,6 +4,7 @@
   "workspaces": [
     "server",
     "services/integrity",
+    "services/npc",
     "web/admin",
     "web/partner",
     "web/challenge-sdk"

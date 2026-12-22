@@ -31,9 +31,10 @@ jobs:
           path: |
             server/build/index.js
             services/integrity/dist/main.js
+            services/npc/dist/main.js
 
   integration:
-    name: Integration (Nakama + Postgres + integrity + migrations)
+    name: Integration (Nakama + Postgres + services + migrations)
     needs: server
     runs-on: ubuntu-latest
     steps:

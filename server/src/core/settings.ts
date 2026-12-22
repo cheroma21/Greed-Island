@@ -44,6 +44,8 @@ export interface SeasonSettings {
   remotePartyPerDay: number;
   /** A friend's offer to join a leader's next battle remotely lasts this long. */
   remoteReadyMinutes: number;
+  /** Most model tokens AI characters may use per day, all players together (0 = off). */
+  npcDailyTokens: number;
 }
 
 export const DEFAULT_SETTINGS: SeasonSettings = {
@@ -69,6 +71,7 @@ export const DEFAULT_SETTINGS: SeasonSettings = {
   pvpLevelBlendPercent: 50,
   remotePartyPerDay: 3,
   remoteReadyMinutes: 10,
+  npcDailyTokens: 1_000_000,
 };
 
 const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
@@ -94,6 +97,7 @@ const LIMITS: Record<keyof SeasonSettings, [number, number]> = {
   pvpLevelBlendPercent: [0, 100],
   remotePartyPerDay: [0, 10],
   remoteReadyMinutes: [1, 60],
+  npcDailyTokens: [0, 100_000_000],
 };
 
 /** Merges stored overrides over the defaults, ignoring anything unknown or out of range. */

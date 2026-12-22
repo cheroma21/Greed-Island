@@ -123,7 +123,7 @@ tables below are custom, created by migrations and accessed from modules with
 | `monster_defs`, `loot_tables` | stats, abilities, tier, loot table refs, weighted entries |
 | `habitats`, `lairs` | polygon/point geography, monster pool, respawn rules, time/weather/event modifiers |
 | `exclusion_zones` | geography polygons (roads, water, private, safe zones), with a flag for whether each blocks spawns, PvP or both |
-| `npcs` | id, location point, radius, persona prompt, knowledge_sheet (jsonb, secret), daily_turn_limit |
+| `npcs`, `npc_turns` | point, radius, persona and hints (secret), daily_turn_limit, model, gift, active; and every exchange with its outcome and tokens |
 | `shops`, `shop_items`, `shop_trades` | district polygon, greeting, open; price, buyback and daily limit per Common; and a log of every trade with its price |
 | `partners` | id, kind (nonprofit/retail), name, point, radius_m, wrapped_secret, slot_minutes, slot_capacity, active, user_id (portal login). Not per season |
 
@@ -743,6 +743,28 @@ The server and the web apps come first; the iOS screens for Phase 6 aren't built
 - **Portal logins** are Nakama email accounts linked to a partner. They are neither
   players nor Game Masters. Replacing or removing a login deletes the old account, which
   signs its devices out.
+- **Characters (NPCs):** `npcs_nearby` lists active ones within the spawn view distance;
+  `npc_talk` (attested) needs the player inside the character's radius.
+  - The turn is reserved in the database *before* the model is called
+    (`game.npc_reserve_turn`), so parallel requests can't slip past the daily limit or the
+    season's `npcDailyTokens` ceiling. One message at a time per player. If the service
+    fails, the turn is given back.
+  - `services/npc` makes one Claude call per reply and gets back structured output: what
+    to say, and whether to hand over the gift. It is sent the persona, the hints and the
+    last few exchanges, and nothing that identifies the player.
+  - The module also sends the names of Key cards and challenges *not* on the sheet. The
+    service uses them only to check the reply: a match is redrafted once, then replaced
+    with a stock line. The model never sees them.
+  - A gift is one Common, at most once per player, granted by `game.npc_finish_turn`. The
+    worst a clever player can do is talk their way into it early.
+  - The console tests a character from anywhere (logged, counted, grants nothing) and
+    shows transcripts. Transcripts are deleted with the account or the character; they
+    have no other expiry yet.
+- **Running the NPC service:** `NPC_BACKEND=claude` needs `ANTHROPIC_API_KEY` and
+  `NPC_MODELS` (allowed model IDs, default first; a character may pick another from the
+  list). `NPC_BACKEND=stand-in` writes canned replies and only starts with `GI_ENV=dev`.
+  Nakama needs `NPC_URL`, `NPC_TOKEN` and `socket.write_timeout_ms` of 30000, since its
+  default would cut off a slow reply.
 - **Weather modifiers** for spawns are still not built.
 
 ---

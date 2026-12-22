@@ -104,6 +104,14 @@ import {
   rpcAdminPartnerLogin,
   rpcAdminPartnerUpsert,
 } from './rpc/adminPartners';
+import {
+  rpcAdminNpcDelete,
+  rpcAdminNpcList,
+  rpcAdminNpcTest,
+  rpcAdminNpcTurns,
+  rpcAdminNpcUpsert,
+} from './rpc/adminNpcs';
+import { rpcNpcsNearby, rpcNpcTalk } from './rpc/npcs';
 import { rpcPartnerHome } from './rpc/partners';
 import { rpcShopsHere, rpcShopTrade } from './rpc/shops';
 import { rpcSpawnsNearby } from './rpc/spawns';
@@ -209,6 +217,13 @@ function InitModule(
   initializer.registerRpc('admin_shop_list', rpcAdminShopList);
   initializer.registerRpc('admin_shop_upsert', rpcAdminShopUpsert);
   initializer.registerRpc('admin_shop_delete', rpcAdminShopDelete);
+  initializer.registerRpc('npcs_nearby', rpcNpcsNearby);
+  initializer.registerRpc('npc_talk', rpcNpcTalk);
+  initializer.registerRpc('admin_npc_list', rpcAdminNpcList);
+  initializer.registerRpc('admin_npc_upsert', rpcAdminNpcUpsert);
+  initializer.registerRpc('admin_npc_delete', rpcAdminNpcDelete);
+  initializer.registerRpc('admin_npc_test', rpcAdminNpcTest);
+  initializer.registerRpc('admin_npc_turns', rpcAdminNpcTurns);
   initializer.registerRpc('partner_home', rpcPartnerHome);
   initializer.registerRpc('admin_partner_list', rpcAdminPartnerList);
   initializer.registerRpc('admin_partner_upsert', rpcAdminPartnerUpsert);

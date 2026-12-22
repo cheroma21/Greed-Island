@@ -22,6 +22,9 @@ export interface Config {
   attestMode: AttestMode;
   integrityUrl?: string;
   integrityToken?: string;
+  /** services/npc. Without it, AI characters answer that they are unavailable. */
+  npcUrl?: string;
+  npcToken?: string;
   /** 32-character key that wraps challenge bundle keys at rest. */
   contentKey: string;
 }
@@ -89,6 +92,11 @@ export function parseConfig(env: Record<string, string>): Config {
   if (attestMode === 'strict') {
     config.integrityUrl = required(env, 'INTEGRITY_URL').replace(/\/+$/, '');
     config.integrityToken = required(env, 'INTEGRITY_TOKEN');
+  }
+
+  if (env.NPC_URL) {
+    config.npcUrl = env.NPC_URL.replace(/\/+$/, '');
+    config.npcToken = required(env, 'NPC_TOKEN');
   }
 
   if (environment === 'prod') {

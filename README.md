@@ -109,6 +109,12 @@ The app reads the server address from the `GAME_SERVER_URL` build setting
 `npm run partner:dev` serves it on http://localhost:5174 against the local stack. Create a
 partner and its login on the console's Partners page first.
 
+## AI characters
+
+The local stack answers with canned replies, so it needs no key. To hear real ones, set
+`NPC_BACKEND=claude`, `NPC_MODELS` and `ANTHROPIC_API_KEY` in your shell before
+`npm run dev:up`, then use the test chat on the console's Npcs page.
+
 ## External accounts and their dev stand-ins
 
 Everything runs locally without third-party accounts. Each stand-in is swapped for the
@@ -125,6 +131,10 @@ real service by configuration only:
 
 ## Open items
 
+- **Phase 6 has no iOS screens yet.** Events, shops, partner codes and characters work on
+  the server and in the web apps only.
+- **AI characters haven't been tried with a real model.** Tests use canned replies and a
+  fake API response. Needs an API key and an `NPC_MODELS` choice.
 - **iOS build of Phase 5d is unverified.** The Swift for party battles, duels and the
   remote party card (commit `116353d`) has never been compiled or unit tested: GitHub had
   no macOS runner free for the CI job on three attempts. The last commit whose iOS job

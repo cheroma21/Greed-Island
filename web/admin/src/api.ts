@@ -205,6 +205,38 @@ export interface Partner {
   challengeCount: number;
 }
 
+export interface NpcInput {
+  name: string;
+  greeting: string;
+  lat: number;
+  lng: number;
+  radiusM: number;
+  persona: string;
+  hints: string[];
+  dailyTurnLimit: number;
+  model: string | null;
+  gift: { cardId: string; qty: number; when: string } | null;
+  active: boolean;
+}
+
+export interface Npc extends NpcInput {
+  id: string;
+  seasonId: string;
+  turnsToday: number;
+}
+
+export interface NpcTurn {
+  id: string;
+  /** Null for a Game Master's test. */
+  player: string | null;
+  said: string;
+  reply: string | null;
+  outcome: 'pending' | 'ok' | 'deflected' | 'refused' | 'failed';
+  gifted: boolean;
+  tokens: number;
+  ts: string;
+}
+
 export type ContentKind = 'loot' | 'monster' | 'habitat' | 'exclusion' | 'lair' | 'event' | 'shop';
 
 type Fetch = typeof fetch;
@@ -319,6 +351,19 @@ export class AdminApi {
   saveChallenge = (input: Record<string, unknown>) =>
     this.rpc<{ challenge: Challenge }>('admin_challenge_upsert', input).then((r) => r.challenge);
   deleteChallenge = (id: string) => this.rpc<{ deleted: string }>('admin_challenge_delete', { id });
+
+  npcs = (seasonId: string) =>
+    this.rpc<{ npcs: Npc[]; tokensToday: number }>('admin_npc_list', { seasonId });
+  saveNpc = (input: NpcInput & ({ id: string } | { seasonId: string })) =>
+    this.rpc<{ npc: Npc }>('admin_npc_upsert', { ...input }).then((r) => r.npc);
+  deleteNpc = (id: string) => this.rpc<{ deleted: string }>('admin_npc_delete', { id });
+  testNpc = (id: string, message: string) =>
+    this.rpc<{ reply: string; outcome: string; wouldGift: boolean }>('admin_npc_test', {
+      id,
+      message,
+    });
+  npcTurns = (npcId: string, before?: string) =>
+    this.rpc<{ turns: NpcTurn[] }>('admin_npc_turns', { npcId, before }).then((r) => r.turns);
 
   partners = () => this.rpc<{ partners: Partner[] }>('admin_partner_list').then((r) => r.partners);
   savePartner = (input: Record<string, unknown>) =>
