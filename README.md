@@ -117,3 +117,11 @@ real service by configuration only:
 | Map                      | MapKit, inside `ios/GreedIsland/Features/Map/GameMapView.swift` only | Mapbox account: add the Mapbox Maps SDK and replace that file's renderer                                                                                                                                               |
 
 `GI_ENV=prod` refuses to start with any dev stand-in enabled.
+
+## Open items
+
+- **iOS build of Phase 5d is unverified.** The Swift for party battles, duels and the
+  remote party card (commit `116353d`) has never been compiled or unit tested: GitHub had
+  no macOS runner free for the CI job on three attempts. The last commit whose iOS job
+  passed is `aa4962d`. Close this item once the "iOS (build + unit tests)" job passes, or
+  after a clean build and test run in Xcode.
