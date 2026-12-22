@@ -6,12 +6,14 @@ struct EchoView: View {
     @Bindable var model: ChallengeModel
     let session: ChallengeSession
 
-    enum Phase: Equatable { case ready, showing, input, checking }
+    /// `code` comes after the repeat, so a slow round can't outlast the staff code.
+    enum Phase: Equatable { case ready, showing, input, code, checking }
 
     @State private var phase: Phase = .ready
     @State private var lit: Int?
     @State private var entered: [Int] = []
     @State private var message: String?
+    @State private var code = ""
 
     private static let colors: [Color] = [.red, .blue, .green, .yellow, .purple, .orange, .pink, .teal, .brown]
 
@@ -49,6 +51,12 @@ struct EchoView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(sequence.isEmpty || model.session?.nextStep != nil)
             }
+            if phase == .code {
+                StaffCodeField(code: $code)
+                Button("Finish") { Task { await submit() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(code.count < StaffCode.length)
+            }
             if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
         }
         .padding()
@@ -62,6 +70,7 @@ struct EchoView: View {
         case .ready: return model.session?.nextStep != nil ? "Check in at every step first." : "Watch the pads light up, then repeat them."
         case .showing: return "Watch…"
         case .input: return "Your turn: \(entered.count) of \(sequence.count)"
+        case .code: return "Now enter the staff code."
         case .checking: return "Checking…"
         }
     }
@@ -90,26 +99,31 @@ struct EchoView: View {
             try? await Task.sleep(for: .milliseconds(150))
             if lit == i { lit = nil }
         }
-        if entered.count == sequence.count { Task { await submit() } }
+        if entered.count == sequence.count {
+            if session.grader.needsStaffCode { phase = .code } else { Task { await submit() } }
+        }
     }
 
     private func submit() async {
+        let needsCode = session.grader.needsStaffCode
         phase = .checking
         do {
-            let r = try await model.submit(Submission(sequence: entered))
-            switch r.outcome {
-            case "wrong":
-                Haptics.play("error")
-                message = "Not quite. \(r.attemptsLeft) attempts left."
-            case "steps_missing":
-                message = "Check in at every step first."
-            case "too_fast":
-                message = "Take your time."
-            default:
-                break
+            let r = try await model.submit(Submission(sequence: entered, staffCode: needsCode ? code : nil))
+            message = r.hint
+            if !r.isFinal { Haptics.play("error") }
+            // The code may have changed by the next try, and a stale one costs an attempt.
+            code = ""
+            if r.outcome == "staff_code" {
+                // The repeat wasn't graded, so only the code has to be entered again.
+                phase = .code
+                return
             }
         } catch {
             message = error.localizedDescription
+            if needsCode {
+                phase = .code
+                return
+            }
         }
         entered = []
         phase = .ready

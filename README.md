@@ -131,7 +131,7 @@ real service by configuration only:
 
 ## Open items
 
-- **Phase 6 has no iOS screens yet.** Events, shops, partner codes and characters work on
-  the server and in the web apps only.
+- **The iOS app hasn't run on a real phone.** CI builds it and runs its unit tests in the
+  Simulator. Bluetooth, App Attest and the screens themselves still need trying by hand.
 - **AI characters haven't been tried with a real model.** Tests use canned replies and a
   fake API response. Needs an API key and an `NPC_MODELS` choice.

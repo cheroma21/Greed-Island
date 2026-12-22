@@ -57,6 +57,10 @@ enum BridgeRequest: Equatable {
                 }
                 s.sequence = list
             }
+            if let code = args["staffCode"] {
+                guard let text = code as? String, text.count <= 20 else { throw ParseError.badArguments("staffCode must be text") }
+                s.staffCode = text
+            }
             return .submit(s)
         default:
             throw ParseError.unknownOp(op)

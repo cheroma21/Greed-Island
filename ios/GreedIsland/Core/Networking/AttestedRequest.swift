@@ -49,6 +49,7 @@ extension NakamaClient {
         _ id: String,
         payload: Payload,
         signer: RequestSigning,
+        timeout: TimeInterval = NakamaClient.defaultTimeout,
         as _: Response.Type = Response.self
     ) async throws -> Response {
         let bodyData = try JSONEncoder().encode(AttestedBody(payload: payload))
@@ -58,7 +59,7 @@ extension NakamaClient {
             keyId: signed?.keyId,
             assertion: signed?.assertion
         )
-        let data = try await rpcData(id, body: try JSONEncoder().encode(envelope))
+        let data = try await rpcData(id, body: try JSONEncoder().encode(envelope), timeout: timeout)
         do {
             return try JSONDecoder().decode(Response.self, from: data)
         } catch {

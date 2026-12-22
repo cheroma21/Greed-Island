@@ -704,8 +704,6 @@ ledger or an `admin_audit` table.
 
 ### 4.17 Phase 6 implementation notes
 
-The server and the web apps come first; the iOS screens for Phase 6 aren't built yet.
-
 - **Events:** whether an event is live is computed from its window (`game.event_live`),
   never stored, so nothing has to flip it on time. `postponed` and `cancelled` override
   the window. The next occurrence is the same row with a new window, which keeps its
@@ -765,6 +763,15 @@ The server and the web apps come first; the iOS screens for Phase 6 aren't built
   list). `NPC_BACKEND=stand-in` writes canned replies and only starts with `GI_ENV=dev`.
   Nakama needs `NPC_URL`, `NPC_TOKEN` and `socket.write_timeout_ms` of 30000, since its
   default would cut off a slow reply.
+- **iOS:**
+  - Live events show as labels at the top of the map, from `spawns_nearby`.
+  - The shop button appears only while `shops_here` returns a shop (polled every 30 s).
+    A trade sends the price on screen, and every trade, refused or not, reloads the shop.
+  - Characters are map markers (`npcs_nearby`, every 20 s). The chat says it is an AI and
+    that staff can read it. Conversations are kept in memory only. `npc_talk` waits up to
+    40 s, longer than the server's own limit, and a failed message is given back.
+  - Staff code: `echo`, `steps` and `staff` challenges ask for it natively, last, because
+    it changes every minute. Web bundles ask for it themselves and pass `staffCode`.
 - **Weather modifiers** for spawns are still not built.
 
 ---

@@ -38,6 +38,8 @@ struct NearbyWorld: Decodable, Equatable, Sendable {
     let spawns: [Spawn]
     let lairs: [Lair]
     let engageMeters: Double
+    /// Live events here. Optional so older servers without it still decode.
+    let events: [LiveEvent]?
 }
 
 /// What starts a battle.

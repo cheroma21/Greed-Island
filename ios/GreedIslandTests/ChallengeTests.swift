@@ -202,6 +202,45 @@ final class ChallengeTests: XCTestCase {
         XCTAssertEqual(error, "you are not at Test Step yet")
     }
 
+    // MARK: - Partner-hosted challenges
+
+    func testStaffCodeIsAskedForOnlyWhenAPartnerHosts() throws {
+        XCTAssertFalse(try decode(GraderBrief.self, ["kind": "steps"]).needsStaffCode)
+        XCTAssertTrue(try decode(GraderBrief.self, ["kind": "steps", "staffCode": true]).needsStaffCode)
+        XCTAssertTrue(try decode(GraderBrief.self, ["kind": "staff"]).needsStaffCode)
+        XCTAssertEqual(StaffCode.clean(" 00a0-0001 "), "000000")
+        XCTAssertEqual(StaffCode.clean("٣12"), "12", "only plain digits")
+    }
+
+    func testHintsTellThePlayerWhatToDo() throws {
+        func hint(_ outcome: String, _ left: Int) throws -> String? {
+            try decode(SubmitResult.self, ["outcome": outcome, "attemptsLeft": left]).hint
+        }
+        XCTAssertEqual(try hint("wrong", 1), "Not quite. 1 attempt left.")
+        XCTAssertEqual(try hint("staff_code", 2), "That staff code didn't work. Ask for the current one. 2 attempts left.")
+        XCTAssertNil(try hint("passed", 2))
+    }
+
+    @MainActor
+    func testBundlesCanSendTheStaffCode() async throws {
+        let model = model()
+        let grader: [String: Any] = ["kind": "answer", "staffCode": true]
+        StubURLProtocol.handler = { _ in (200, self.data(["session": Self.session(grader: grader)])) }
+        await model.resume()
+        let handler = ChallengeBridgeHandler(model: model, onClose: {}, haptic: { _ in })
+        let (info, _) = await handler.handle(["v": 1, "op": "info"])
+        XCTAssertEqual(((info as? [String: Any])?["grader"] as? [String: Any])?["staffCode"] as? Bool, true)
+
+        StubURLProtocol.reset()
+        StubURLProtocol.handler = { _ in (200, self.data(["outcome": "staff_code", "attemptsLeft": 2])) }
+        let (reply, _) = await handler.handle(["v": 1, "op": "submit", "args": ["answer": "test", "staffCode": "000000"]])
+        XCTAssertEqual((reply as? [String: Any])?["outcome"] as? String, "staff_code")
+        XCTAssertNil(model.finalResult)
+        let sent = try sentBody(XCTUnwrap(StubURLProtocol.requests.first))["submission"] as? [String: Any]
+        XCTAssertEqual(sent?["staffCode"] as? String, "000000")
+        XCTAssertThrowsError(try BridgeRequest.parse(["v": 1, "op": "submit", "args": ["staffCode": 0]]))
+    }
+
     @MainActor
     func testStartSendsAnAttestedRequestAndOpensANativeSession() async throws {
         let model = model()

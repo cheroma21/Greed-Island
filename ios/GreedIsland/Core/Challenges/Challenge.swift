@@ -33,6 +33,10 @@ struct GraderBrief: Codable, Equatable, Sendable {
     var symbols: Int?
     /// For `sequence`: what the player must repeat (generated per session).
     var sequence: [Int]?
+    /// Hosted by a partner: every submission also needs the code their staff show.
+    var staffCode: Bool?
+
+    var needsStaffCode: Bool { staffCode == true || kind == "staff" }
 }
 
 /// An encrypted web bundle with the key released for this session.
@@ -66,7 +70,7 @@ struct ChallengeSession: Decodable, Equatable, Sendable {
     let nativeModule: String?
     let nativeConfig: NativeConfig?
 
-    var expiresDate: Date? { ISO8601DateFormatter.withFractions.date(from: expiresAt) ?? ISO8601DateFormatter().date(from: expiresAt) }
+    var expiresDate: Date? { ISO8601DateFormatter.serverDate(expiresAt) }
     var nextStep: String? { stepsDone < steps.count ? steps[stepsDone] : nil }
 }
 
@@ -82,11 +86,23 @@ struct SessionRequest: Encodable, Sendable {
     let sessionId: String
 }
 
-/// What the player entered. Only the field the grader uses is read.
+/// What the player entered. Only the field the grader uses is read, plus the staff code
+/// for a partner-hosted challenge.
 struct Submission: Codable, Equatable, Sendable {
     var answer: String?
     var score: Double?
     var sequence: [Int]?
+    var staffCode: String?
+}
+
+/// The code on a partner's Partner Portal screen.
+enum StaffCode {
+    static let length = 6
+
+    /// Keeps the digits typed, up to a full code.
+    static func clean(_ text: String) -> String {
+        String(text.filter { $0.isASCII && $0.isNumber }.prefix(length))
+    }
 }
 
 struct SubmitRequest: Encodable, Sendable {
@@ -121,13 +137,25 @@ struct ChallengeRewards: Decodable, Equatable, Sendable {
 }
 
 struct SubmitResult: Decodable, Equatable, Sendable {
-    /// passed, wrong, failed, too_fast or steps_missing.
+    /// passed, wrong, failed, too_fast, steps_missing or staff_code.
     let outcome: String
     let attemptsLeft: Int
     let retryMinutes: Int?
     let rewards: ChallengeRewards?
 
     var isFinal: Bool { outcome == "passed" || outcome == "failed" }
+
+    /// What to tell the player when they can try again, or nil once it's over.
+    var hint: String? {
+        let left = "\(attemptsLeft) \(attemptsLeft == 1 ? "attempt" : "attempts") left."
+        switch outcome {
+        case "wrong": return "Not quite. \(left)"
+        case "staff_code": return "That staff code didn't work. Ask for the current one. \(left)"
+        case "steps_missing": return "Check in at every step first."
+        case "too_fast": return "Take your time, then try again."
+        default: return nil
+        }
+    }
 }
 
 struct CheckInResult: Codable, Equatable, Sendable {
@@ -142,4 +170,9 @@ extension ISO8601DateFormatter {
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f
     }()
+
+    /// Reads a server timestamp, with or without fractions of a second.
+    static func serverDate(_ text: String) -> Date? {
+        withFractions.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
 }

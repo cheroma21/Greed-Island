@@ -73,8 +73,8 @@ struct ChallengeView: View {
                     description: Text(model.errorMessage ?? "")
                 )
             }
-        } else if session.grader.kind == "steps" {
-            StepsFinishView(model: model)
+        } else if session.grader.kind == "steps" || session.grader.kind == "staff" {
+            FinishView(model: model, session: session)
         } else {
             switch session.nativeModule {
             case "echo":
@@ -153,30 +153,46 @@ private struct ChallengeHeader: View {
     }
 }
 
-/// A chain whose only test is reaching every step.
-private struct StepsFinishView: View {
+/// A challenge with nothing to solve in the app: reach every step, and enter the staff
+/// code when a partner hosts it (their staff confirm the rest).
+private struct FinishView: View {
     @Bindable var model: ChallengeModel
+    let session: ChallengeSession
+    @State private var code = ""
     @State private var message: String?
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "map").font(.system(size: 56)).foregroundStyle(.secondary)
-            Text("Check in at every step, then finish.").multilineTextAlignment(.center)
+            Image(systemName: needsCode ? "person.badge.key" : "map").font(.system(size: 56)).foregroundStyle(.secondary)
+            Text(prompt).multilineTextAlignment(.center)
+            if needsCode { StaffCodeField(code: $code) }
             Button("Finish") {
                 Task {
                     do {
-                        let r = try await model.submit(Submission())
-                        if r.outcome == "steps_missing" { message = "Check in at every step first." }
+                        let r = try await model.submit(Submission(staffCode: needsCode ? code : nil))
+                        message = r.hint
+                        // It may have changed by the next try, and a stale one costs an attempt.
+                        code = ""
                     } catch {
                         message = error.localizedDescription
                     }
                 }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(model.busy || model.session?.nextStep != nil)
+            .disabled(model.busy || session.nextStep != nil || (needsCode && code.count < StaffCode.length))
             if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
         }
         .padding()
+    }
+
+    private var needsCode: Bool { session.grader.needsStaffCode }
+
+    private var prompt: String {
+        switch (session.steps.isEmpty, needsCode) {
+        case (true, true): return "When you're done here, enter the staff code to finish."
+        case (false, true): return "Check in at every step, then enter the staff code to finish."
+        default: return "Check in at every step, then finish."
+        }
     }
 }
 

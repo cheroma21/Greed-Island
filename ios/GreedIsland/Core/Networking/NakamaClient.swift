@@ -25,6 +25,8 @@ struct EmptyPayload: Codable, Sendable {}
 /// Minimal Nakama REST client: authentication, session refresh, and RPC calls.
 /// The app talks to the server only through RPCs; the server decides every outcome.
 actor NakamaClient {
+    static let defaultTimeout: TimeInterval = 15
+
     let config: ServerConfig
     private let urlSession: URLSession
     private let store: SessionStoring
@@ -96,9 +98,10 @@ actor NakamaClient {
     }
 
     /// Sends `body` as the raw RPC payload and returns the raw response payload.
-    func rpcData(_ id: String, body: Data) async throws -> Data {
+    func rpcData(_ id: String, body: Data, timeout: TimeInterval = defaultTimeout) async throws -> Data {
         let current = try await refreshIfNeeded()
         var request = makeRequest(path: "/v2/rpc/\(id)", query: [URLQueryItem(name: "unwrap", value: nil)])
+        request.timeoutInterval = timeout
         request.setValue("Bearer \(current.token)", forHTTPHeaderField: "Authorization")
         request.httpBody = body
         do {
@@ -138,7 +141,7 @@ actor NakamaClient {
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!)
         request.httpMethod = "POST"
-        request.timeoutInterval = 15
+        request.timeoutInterval = Self.defaultTimeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return request
     }

@@ -14,6 +14,8 @@ struct GameMapView: View {
     @State private var showingChallenge = false
     @State private var showingPeople = false
     @State private var showingTrade = false
+    @State private var showingShops = false
+    @State private var talkingTo: Npc?
 
     /// A monster or lair the player tapped, waiting for "Fight".
     enum Selection: Identifiable, Equatable {
@@ -72,16 +74,26 @@ struct GameMapView: View {
                         .accessibilityLabel("\(lair.name) lair, \(Int(lair.distanceM)) meters away")
                     }
                 }
+                ForEach(model.npcs.npcs) { npc in
+                    Annotation(npc.name, coordinate: CLLocationCoordinate2D(latitude: npc.lat, longitude: npc.lng)) {
+                        Button { talkingTo = npc } label: { NpcMarker(inRange: npc.inRange) }
+                            .accessibilityLabel(npc.inRange ? "Talk to \(npc.name)" : "\(npc.name), too far away to talk")
+                    }
+                }
             }
             .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: false))
             .mapControls { MapCompass() }
             .ignoresSafeArea()
 
-            if location.speedLocked {
-                SpeedLockBanner()
-            } else if location.authorization == .denied || location.authorization == .restricted {
-                Banner(text: "Location is off. Turn it on in Settings to play.", systemImage: "location.slash")
+            VStack(alignment: .leading, spacing: 0) {
+                if location.speedLocked {
+                    SpeedLockBanner()
+                } else if location.authorization == .denied || location.authorization == .restricted {
+                    Banner(text: "Location is off. Turn it on in Settings to play.", systemImage: "location.slash")
+                }
+                LiveEventPills(events: model.spawns.world?.events ?? [])
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .overlay(alignment: .bottomLeading) {
             Button { showingCards = true } label: {
@@ -93,6 +105,7 @@ struct GameMapView: View {
             .accessibilityLabel("Binder and Deck")
             .padding()
         }
+        .modifier(PlacesLayer(model: model, showingShops: $showingShops, talkingTo: $talkingTo))
         .overlay(alignment: .topTrailing) {
             Button { showingPeople = true } label: {
                 Image(systemName: social.ghost ? "eye.slash.circle.fill" : "person.2.circle.fill")
@@ -141,7 +154,10 @@ struct GameMapView: View {
         }
         .onChange(of: model.trade.isOpen) { _, open in
             // Someone opened a trade with you: show it.
-            if open && !showingTrade { showingTrade = true }
+            if open && !showingTrade {
+                closePlaces()
+                showingTrade = true
+            }
         }
         .sheet(isPresented: $showingCards) {
             InventoryView(model: model.inventory)
@@ -232,17 +248,25 @@ struct GameMapView: View {
             location.start()
             model.spawns.start()
             model.challenges.start()
+            model.shops.start()
+            model.npcs.start()
             social.start()
             model.trade.startWatching()
             // Opens a battle this player was pulled into: an accepted challenge, the
             // party leader's fight, or a friend's fight joined remotely.
             model.duel.startWatching {
                 if !showingBattle && !showingChallenge, await model.battle.resume() {
+                    if closePlaces() {
+                        // Let the shop or chat finish closing before the battle opens.
+                        try? await Task.sleep(for: .milliseconds(400))
+                    }
                     showingBattle = true
                 }
             }
         }
         .onDisappear {
+            model.shops.stop()
+            model.npcs.stop()
             model.spawns.stop()
             model.challenges.stop()
             social.stop()
@@ -257,6 +281,81 @@ struct GameMapView: View {
                 showingChallenge = true
             }
         }
+    }
+
+    /// Closes the shop and character screens. Returns whether one was open.
+    @discardableResult
+    private func closePlaces() -> Bool {
+        let wasOpen = showingShops || talkingTo != nil
+        showingShops = false
+        talkingTo = nil
+        return wasOpen
+    }
+}
+
+/// The shop button, and the shop and character screens. Kept out of the map's body, which
+/// is already large for the Swift type checker.
+private struct PlacesLayer: ViewModifier {
+    let model: AppModel
+    @Binding var showingShops: Bool
+    @Binding var talkingTo: Npc?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottomLeading) {
+                if !model.shops.shops.isEmpty {
+                    Button { showingShops = true } label: {
+                        Image(systemName: "storefront.fill")
+                            .font(.title2)
+                            .padding(14)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                    .accessibilityLabel("Shops in this neighborhood")
+                    .padding()
+                    // Sits above the Binder button.
+                    .padding(.bottom, 68)
+                }
+            }
+            .sheet(isPresented: $showingShops) {
+                ShopView(model: model.shops) { Task { await model.inventory.load() } }
+            }
+            .sheet(item: $talkingTo) { npc in
+                NpcChatView(model: model.npcs, tapped: npc) { Task { await model.inventory.load() } }
+            }
+    }
+}
+
+/// Names the live events the player is standing in and when they end.
+private struct LiveEventPills: View {
+    let events: [LiveEvent]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(events.filter { $0.isLive() }, id: \.self) { event in
+                Label("\(event.name) · until \(event.endsLabel())", systemImage: "party.popper.fill")
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(2)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+        .padding(.leading)
+        // Leaves room for the People button.
+        .padding(.trailing, 80)
+        .padding(.top, 8)
+    }
+}
+
+private struct NpcMarker: View {
+    let inRange: Bool
+
+    var body: some View {
+        Image(systemName: "bubble.left.circle.fill")
+            .font(.system(size: 32))
+            .foregroundStyle(.white, .teal)
+            .opacity(inRange ? 1 : 0.55)
+            .shadow(radius: inRange ? 4 : 0)
     }
 }
 
