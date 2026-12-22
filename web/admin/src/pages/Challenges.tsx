@@ -6,6 +6,7 @@ import { useAction, useApi, useLoad } from '../hooks';
 const TEMPLATE = {
   cardId: null,
   eventId: null,
+  partnerId: null,
   title: 'Test Challenge',
   intro: 'Placeholder intro text.',
   delivery: 'web',
@@ -179,6 +180,7 @@ function ChallengesSection({ season }: { season: Season }) {
             <th>Grader</th>
             <th>Steps</th>
             <th>Event</th>
+            <th>Partner</th>
             <th>Status</th>
             <th>Done</th>
             <th />
@@ -193,6 +195,7 @@ function ChallengesSection({ season }: { season: Season }) {
               <td>{graderLabel(c)}</td>
               <td>{c.steps.length}</td>
               <td>{typeof c.eventName === 'string' ? c.eventName : ''}</td>
+              <td>{typeof c.partnerName === 'string' ? c.partnerName : ''}</td>
               <td>{c.status}</td>
               <td>{c.completions}</td>
               <td>

@@ -125,7 +125,7 @@ tables below are custom, created by migrations and accessed from modules with
 | `exclusion_zones` | geography polygons (roads, water, private, safe zones), with a flag for whether each blocks spawns, PvP or both |
 | `npcs` | id, location point, radius, persona prompt, knowledge_sheet (jsonb, secret), daily_turn_limit |
 | `shops`, `shop_items`, `shop_trades` | district polygon, greeting, open; price, buyback and daily limit per Common; and a log of every trade with its price |
-| `partners` | id, kind (nonprofit/retail), name, location, totp_secret, capacity rules |
+| `partners` | id, kind (nonprofit/retail), name, point, radius_m, wrapped_secret, slot_minutes, slot_capacity, active, user_id (portal login). Not per season |
 
 | `monster_defs` | id, season_id, name, rank (normal/elite/boss), level, stats, abilities, loot_table_id, xp, currency range, roams, roam_weight, allows_flee, art_ref |
 | `loot_tables` | id, season_id, name, rolls, entries [{ cardId, weight, min, max }] |
@@ -561,7 +561,7 @@ ledger or an `admin_audit` table.
   need them.
 - **Native showpiece:** `echo`, a watch-and-repeat memory game using the `sequence`
   grader. Native modules are named in `NATIVE_MODULES` (server) with validated config.
-- **Not built yet:** event gating and partner TOTP (Phase 6), staff test sessions from anywhere.
+- **Not built yet:** staff test sessions from anywhere.
 - **Admin console:** a Challenges page with bundle upload and a JSON challenge editor;
   answers go in a separate box and are never shown again. Played challenges can be
   paused but not deleted.
@@ -728,6 +728,21 @@ The server and the web apps come first; the iOS screens for Phase 6 aren't built
   - The player sends the price they saw; a different price is a conflict, not a surprise.
   - Skins can't be sold to a shop: real money must never turn into currency.
   - No shop may buy a card for more than any shop of the season sells it.
+- **Partners** aren't per season: a site keeps its login and code across seasons, and its
+  challenges carry the season. Active nonprofit sites are PvP safe zones automatically.
+- **Staff code:** six digits, new every 60 s, HMAC-SHA-256 of the time step. The server
+  computes it and the portal only ever receives the current code, so a lost tablet leaks
+  one code, not the secret. The previous code is also accepted, for typing time.
+- **Using it:** a challenge with a `partner_id` needs `staffCode` in every submission, on
+  top of its grader, and the player must still be within the partner's radius. Grader kind
+  `staff` makes the code the whole check (staff confirm a donation) and is allowed for
+  every tier. A wrong code uses up an attempt; a missing one doesn't.
+- **Capacity:** `game.open_challenge_session` counts running and passed sessions in the
+  current slot while holding the partner's row, so simultaneous starts can't exceed the
+  cap. Failed, abandoned and timed-out tries give their place back.
+- **Portal logins** are Nakama email accounts linked to a partner. They are neither
+  players nor Game Masters. Replacing or removing a login deletes the old account, which
+  signs its devices out.
 - **Weather modifiers** for spawns are still not built.
 
 ---

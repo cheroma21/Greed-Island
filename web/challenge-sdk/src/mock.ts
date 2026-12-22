@@ -5,7 +5,7 @@
  *
  * Config: an optional `<script type="application/json" id="gi-mock">` in the page:
  * `{ "answer": "...", "minScore": 0, "steps": ["..."], "maxAttempts": 5,
- *    "grader": "answer" | "score" | "sequence" | "steps" }`
+ *    "grader": "answer" | "score" | "sequence" | "steps" | "staff", "staffCode": "000000" }`
  */
 import type { Bridge, BridgeMessage, ChallengeInfo, GraderBrief, Submission } from './index';
 
@@ -17,6 +17,8 @@ export interface MockConfig {
   maxAttempts: number;
   sequenceLength: number;
   symbols: number;
+  /** Set to act like a partner-hosted challenge that needs this code. */
+  staffCode: string | null;
 }
 
 export const DEFAULT_MOCK: MockConfig = {
@@ -27,6 +29,7 @@ export const DEFAULT_MOCK: MockConfig = {
   maxAttempts: 5,
   sequenceLength: 4,
   symbols: 4,
+  staffCode: null,
 };
 
 /** The server's answer normalization (server/src/core/grader.ts), so the mock agrees. */
@@ -62,6 +65,8 @@ export function createMock(
     }
   }
 
+  const staffCode = c.staffCode ?? (c.grader === 'staff' ? '000000' : null);
+
   function correct(s: Submission): boolean {
     switch (c.grader) {
       case 'answer':
@@ -71,6 +76,7 @@ export function createMock(
       case 'sequence':
         return JSON.stringify(s.sequence ?? []) === JSON.stringify(sequence);
       case 'steps':
+      case 'staff':
         return true;
     }
   }
@@ -87,7 +93,7 @@ export function createMock(
           attemptsLeft: c.maxAttempts - attempts,
           steps: c.steps,
           stepsDone,
-          grader: brief(),
+          grader: { ...brief(), staffCode: staffCode !== null },
         };
         return info;
       }
@@ -101,7 +107,10 @@ export function createMock(
         const s = (m.args ?? {}) as Submission;
         if (stepsDone < c.steps.length)
           return { outcome: 'steps_missing', attemptsLeft: c.maxAttempts - attempts };
-        if (correct(s)) {
+        const codeOk = staffCode === null || s.staffCode === staffCode;
+        if (!codeOk && s.staffCode === undefined)
+          return { outcome: 'staff_code', attemptsLeft: c.maxAttempts - attempts };
+        if (codeOk && correct(s)) {
           closed = true;
           return { outcome: 'passed', attemptsLeft: c.maxAttempts - attempts };
         }
@@ -110,7 +119,7 @@ export function createMock(
           closed = true;
           return { outcome: 'failed', attemptsLeft: 0, retryMinutes: 10 };
         }
-        return { outcome: 'wrong', attemptsLeft: c.maxAttempts - attempts };
+        return { outcome: codeOk ? 'wrong' : 'staff_code', attemptsLeft: c.maxAttempts - attempts };
       }
       case 'haptic':
         return null;

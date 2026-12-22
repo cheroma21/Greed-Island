@@ -1261,7 +1261,7 @@ for (const [id, payload] of [
   assert.equal(res.status, 200, `${id}: ${JSON.stringify(res.body)}`);
 }
 
-console.log('Phase 6 e2e: events, shops');
+console.log('Phase 6 e2e: events, shops, partners');
 
 const must = async (t, id, payload) => {
   const r = await rpc(t, id, payload);
@@ -1410,5 +1410,84 @@ assert.equal(res.status, 400);
 assert.match(res.body.message, /neighborhood/);
 await must(admin, 'admin_shop_delete', { id: shop.id });
 ok('a shop trades Commons for currency at the shown price, only inside its district');
+
+const partnerFields = { name: 'E2E Partner', kind: 'nonprofit', ...MARKET, slotCapacity: 1 };
+const partner = (await must(admin, 'admin_partner_upsert', partnerFields)).partner;
+const staffLogin = {
+  email: `e2e-partner-${randomUUID().slice(0, 8)}@example.com`,
+  password: 'e2e-only-partner-password',
+};
+await must(admin, 'admin_partner_login', { id: partner.id, ...staffLogin });
+res = await rpc(admin, 'admin_partner_login', { id: partner.id, ...ADMIN });
+assert.equal(res.status, 409, 'a partner login never shares an admin account');
+res = await serverRpc('admin_create', staffLogin);
+assert.equal(res.status, 409, 'nor the other way round');
+login = await emailLogin(staffLogin.email, staffLogin.password);
+assert.equal(login.status, 200, await login.clone().text());
+const staff = (await login.json()).token;
+const portal = await must(staff, 'partner_home');
+assert.match(portal.code, /^\d{6}$/);
+assert.deepEqual([portal.slot.used, portal.slot.capacity], [0, 1]);
+assert.ok(!/secret/i.test(JSON.stringify(portal)));
+for (const id of ['admin_partner_list', 'admin_me']) {
+  assert.equal((await rpc(staff, id)).status, 403, 'partner staff are not admins');
+}
+assert.notEqual((await rpc(staff, 'inventory_get')).status, 200, 'nor players');
+assert.equal((await rpc(eve.token, 'partner_home')).status, 403);
+ok('partner staff sign in to the portal and see only their code and how busy they are');
+
+const donation = {
+  seasonId: season.id,
+  ...MARKET,
+  radiusM: 60,
+  status: 'live',
+  title: 'E2E Partner Challenge',
+  delivery: 'native',
+  nativeModule: 'echo',
+  maxAttempts: 3,
+  retryMinutes: 0,
+  grader: { kind: 'staff' },
+  xp: 5,
+};
+res = await rpc(admin, 'admin_challenge_upsert', donation);
+assert.equal(res.status, 400, 'a staff grader needs a partner');
+const drive2 = (await must(admin, 'admin_challenge_upsert', { ...donation, partnerId: partner.id }))
+  .challenge;
+await standAt(eve, MARKET);
+const visit = await must(eve.token, 'challenge_start', envelope({ challengeId: drive2.id }));
+assert.equal(visit.grader.staffCode, true);
+const fay = await newPlayer();
+await standAt(fay, MARKET);
+res = await rpc(fay.token, 'challenge_start', envelope({ challengeId: drive2.id }));
+assert.equal(res.status, 400);
+assert.match(res.body.message, /try again later/);
+const handIn = (submission) =>
+  must(eve.token, 'challenge_submit', envelope({ sessionId: visit.sessionId, submission }));
+let handed = await handIn({});
+assert.deepEqual([handed.outcome, handed.attemptsLeft], ['staff_code', 3]);
+const { code: codeNow } = await must(staff, 'partner_home');
+const wrongCode = String((Number(codeNow) + 500_000) % 1_000_000).padStart(6, '0');
+handed = await handIn({ staffCode: wrongCode });
+assert.deepEqual([handed.outcome, handed.attemptsLeft], ['staff_code', 2]);
+handed = await handIn({ staffCode: (await must(staff, 'partner_home')).code });
+assert.equal(handed.outcome, 'passed', JSON.stringify(handed));
+assert.equal((await must(staff, 'partner_home')).completedToday, 1);
+ok('a partner challenge needs the current staff code, and the site hosts only as many as it can');
+
+await must(admin, 'admin_challenge_upsert', {
+  ...donation,
+  id: drive2.id,
+  partnerId: partner.id,
+  status: 'paused',
+});
+res = await rpc(admin, 'admin_partner_delete', { id: partner.id });
+assert.equal(res.status, 400, 'a partner with challenges stays');
+await must(admin, 'admin_partner_upsert', { ...partnerFields, id: partner.id, active: false });
+assert.equal((await must(staff, 'partner_home')).code, null);
+await must(admin, 'admin_partner_login', { id: partner.id, email: null });
+assert.equal((await rpc(staff, 'partner_home')).status, 403);
+login = await emailLogin(staffLogin.email, staffLogin.password);
+assert.equal(login.status, 403);
+ok('pausing a partner stops its codes; removing its login locks its devices out');
 
 console.log(`All ${step} checks passed.`);

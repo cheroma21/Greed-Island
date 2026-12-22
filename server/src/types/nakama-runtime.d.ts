@@ -58,6 +58,8 @@ declare namespace nkruntime {
       username?: string,
       create?: boolean,
     ): AuthResult;
+    /** Deletes a user and everything Nakama stores for it. */
+    accountDeleteId(userId: string, recorded?: boolean): void;
     sqlQuery(query: string, parameters?: unknown[]): SqlQueryResult;
     sqlExec(query: string, parameters?: unknown[]): SqlExecResult;
     uuidv4(): string;

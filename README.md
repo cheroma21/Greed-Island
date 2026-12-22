@@ -104,6 +104,11 @@ cd ios && xcodegen generate && open GreedIsland.xcodeproj
 The app reads the server address from the `GAME_SERVER_URL` build setting
 (default `http://localhost:7350`, which works in the Simulator against `npm run dev:up`).
 
+## Partner Portal
+
+`npm run partner:dev` serves it on http://localhost:5174 against the local stack. Create a
+partner and its login on the console's Partners page first.
+
 ## External accounts and their dev stand-ins
 
 Everything runs locally without third-party accounts. Each stand-in is swapped for the

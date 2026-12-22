@@ -128,7 +128,7 @@ function challengeRows(nk: nkruntime.Nakama, where: string, params: unknown[]): 
   return nk
     .sqlQuery(
       `SELECT c.id::text AS id, c.season_id::text AS season_id, c.card_def_id::text AS card_id,
-              c.event_id::text AS event_id, ev.name AS event_name, d.number AS card_number, d.name AS card_name, d.tier AS card_tier,
+              c.event_id::text AS event_id, ev.name AS event_name, c.partner_id::text AS partner_id, pt.name AS partner_name, d.number AS card_number, d.name AS card_name, d.tier AS card_tier,
               c.title, c.intro, c.delivery, c.bundle_id::text AS bundle_id, b.name AS bundle_name,
               c.native_module, c.native_config::text AS native_config,
               ST_Y(c.point::geometry) AS lat, ST_X(c.point::geometry) AS lng, c.radius_m,
@@ -142,6 +142,7 @@ function challengeRows(nk: nkruntime.Nakama, where: string, params: unknown[]): 
               (SELECT count(*)::int FROM game.completions x WHERE x.challenge_id = c.id) AS completions
        FROM game.challenges c
        LEFT JOIN game.card_defs d ON d.id = c.card_def_id
+       LEFT JOIN game.partners pt ON pt.id = c.partner_id
        LEFT JOIN game.events ev ON ev.id = c.event_id
        LEFT JOIN game.challenge_bundles b ON b.id = c.bundle_id
        ${where} ORDER BY d.number NULLS LAST, c.title`,
@@ -154,6 +155,8 @@ function challengeRows(nk: nkruntime.Nakama, where: string, params: unknown[]): 
         seasonId: String(r.season_id),
         cardId: r.card_id === null ? null : String(r.card_id),
         eventId: r.event_id === null ? null : String(r.event_id),
+        partnerId: r.partner_id === null ? null : String(r.partner_id),
+        partnerName: r.partner_name === null ? null : String(r.partner_name),
         eventName: r.event_name === null ? null : String(r.event_name),
         cardNumber: r.card_number === null ? null : Number(r.card_number),
         cardName: r.card_name === null ? null : String(r.card_name),
@@ -250,12 +253,14 @@ export function rpcAdminChallengeUpsert(
       }
       tier = String(card.tier);
     }
-    if (!tierAllowsGrader(tier, grader.kind, c.steps.length)) {
+    if (!tierAllowsGrader(tier, grader.kind, c.steps.length, c.partnerId !== null)) {
       throw rpcError(
         Codes.INVALID_ARGUMENT,
-        grader.kind === 'steps' && c.steps.length === 0
-          ? 'a steps grader needs at least one step'
-          : `a ${tier} card needs a stronger grader than "${grader.kind}"`,
+        grader.kind === 'staff'
+          ? 'a staff grader needs a partner'
+          : grader.kind === 'steps' && c.steps.length === 0
+            ? 'a steps grader needs at least one step'
+            : `a ${tier} card needs a stronger grader than "${grader.kind}"`,
       );
     }
     if (c.bundleId) {
@@ -264,6 +269,10 @@ export function rpcAdminChallengeUpsert(
         [c.bundleId, seasonId],
       );
       if (ok.length === 0) throw rpcError(Codes.INVALID_ARGUMENT, 'unknown bundle for this season');
+    }
+    if (c.partnerId) {
+      const ok = nk.sqlQuery('SELECT 1 FROM game.partners WHERE id = $1', [c.partnerId]);
+      if (ok.length === 0) throw rpcError(Codes.INVALID_ARGUMENT, 'unknown partner');
     }
     if (c.eventId) requireInSeason(nk, 'events', seasonId, [c.eventId], 'event');
     if (c.lootTableId) {
@@ -299,6 +308,7 @@ export function rpcAdminChallengeUpsert(
       c.currencyMax,
       c.status,
       c.eventId,
+      c.partnerId,
     ];
     const point = 'ST_SetSRID(ST_MakePoint($9, $10), 4326)::geography';
     try {
@@ -308,9 +318,9 @@ export function rpcAdminChallengeUpsert(
             `INSERT INTO game.challenges (season_id, card_def_id, title, intro, delivery, bundle_id,
                native_module, native_config, point, radius_m, daylight_only, group_min, group_max,
                time_limit_minutes, max_attempts, retry_minutes, grader, loot_table_id, xp,
-               currency_min, currency_max, status, event_id)
+               currency_min, currency_max, status, event_id, partner_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, ${point}, $11, $12, $13, $14, $15, $16,
-               $17, $18::jsonb, $19, $20, $21, $22, $23, $24)
+               $17, $18::jsonb, $19, $20, $21, $22, $23, $24, $25)
              RETURNING id::text AS id`,
             [seasonId, ...params],
           )[0]?.id,
@@ -322,7 +332,7 @@ export function rpcAdminChallengeUpsert(
              radius_m = $11, daylight_only = $12, group_min = $13, group_max = $14,
              time_limit_minutes = $15, max_attempts = $16, retry_minutes = $17, grader = $18::jsonb,
              loot_table_id = $19, xp = $20, currency_min = $21, currency_max = $22, status = $23,
-             event_id = $24,
+             event_id = $24, partner_id = $25,
              updated_at = now()
            WHERE id = $1`,
           [id, ...params],

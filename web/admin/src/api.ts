@@ -190,6 +190,21 @@ export interface Report {
   resolvedAt: string | null;
 }
 
+export interface Partner {
+  id: string;
+  name: string;
+  kind: 'nonprofit' | 'retail';
+  lat: number;
+  lng: number;
+  radiusM: number;
+  slotMinutes: number;
+  slotCapacity: number | null;
+  active: boolean;
+  loginEmail: string | null;
+  slotUsed: number;
+  challengeCount: number;
+}
+
 export type ContentKind = 'loot' | 'monster' | 'habitat' | 'exclusion' | 'lair' | 'event' | 'shop';
 
 type Fetch = typeof fetch;
@@ -304,6 +319,15 @@ export class AdminApi {
   saveChallenge = (input: Record<string, unknown>) =>
     this.rpc<{ challenge: Challenge }>('admin_challenge_upsert', input).then((r) => r.challenge);
   deleteChallenge = (id: string) => this.rpc<{ deleted: string }>('admin_challenge_delete', { id });
+
+  partners = () => this.rpc<{ partners: Partner[] }>('admin_partner_list').then((r) => r.partners);
+  savePartner = (input: Record<string, unknown>) =>
+    this.rpc<{ partner: Partner }>('admin_partner_upsert', input).then((r) => r.partner);
+  deletePartner = (id: string) => this.rpc<{ deleted: string }>('admin_partner_delete', { id });
+  setPartnerLogin = (id: string, email: string, password: string) =>
+    this.rpc<unknown>('admin_partner_login', { id, email, password });
+  removePartnerLogin = (id: string) =>
+    this.rpc<unknown>('admin_partner_login', { id, email: null });
 
   reports = (status: Report['status']) =>
     this.rpc<{ reports: Report[] }>('admin_report_list', { status }).then((r) => r.reports);
@@ -435,6 +459,7 @@ export function editableChallenge(c: Challenge): Record<string, unknown> {
     cardName: _cn,
     cardTier: _t,
     eventName: _e,
+    partnerName: _p,
     bundleName: _b,
     completions: _c,
     grader,

@@ -52,7 +52,11 @@ function requireCanFight(
     `SELECT
        EXISTS (SELECT 1 FROM game.exclusion_zones z JOIN game.location_state l
                  ON ST_Intersects(z.area, l.last_point)
-               WHERE z.season_id = $3 AND z.blocks_pvp AND l.user_id IN ($1, $2)) AS safe,
+               WHERE z.season_id = $3 AND z.blocks_pvp AND l.user_id IN ($1, $2))
+       -- Nonprofit partner sites are always safe zones.
+       OR EXISTS (SELECT 1 FROM game.partners p JOIN game.location_state l
+                    ON ST_DWithin(p.point, l.last_point, p.radius_m)
+                  WHERE p.kind = 'nonprofit' AND p.active AND l.user_id IN ($1, $2)) AS safe,
        (SELECT extract(epoch FROM now() - max(created_at)) / 60 FROM game.pvp_challenges
         WHERE status IN ('accepted', 'declined')
           AND ((challenger = $1 AND challenged = $2) OR (challenger = $2 AND challenged = $1))

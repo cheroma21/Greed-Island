@@ -5,6 +5,7 @@
     "server",
     "services/integrity",
     "web/admin",
+    "web/partner",
     "web/challenge-sdk"
   ],
   "engines": {
@@ -28,7 +29,8 @@
     "e2e": "node scripts/e2e.mjs",
     "e2e:strict": "npm run test:live -w services/integrity",
     "test:db": "npm run test:db -w server",
-    "admin:dev": "npm run dev -w web/admin"
+    "admin:dev": "npm run dev -w web/admin",
+    "partner:dev": "npm run dev -w web/partner"
   },
   "devDependencies": {
     "prettier": "^3.10.3"

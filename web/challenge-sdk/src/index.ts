@@ -7,11 +7,17 @@
  * knows the answer, it only collects the player's input and calls `GI.submit`.
  */
 
-export type GraderBrief =
+export type GraderBrief = (
   | { kind: 'answer' }
   | { kind: 'score'; min: number }
   | { kind: 'sequence'; symbols: number; sequence: number[] }
-  | { kind: 'steps' };
+  | { kind: 'steps' }
+  /** Partner staff confirm it: the staff code is the whole submission. */
+  | { kind: 'staff' }
+) & {
+  /** Hosted by a partner: ask for the code staff show, and submit it as `staffCode`. */
+  staffCode?: boolean;
+};
 
 export interface ChallengeInfo {
   sessionId: string;
@@ -30,9 +36,10 @@ export interface Submission {
   answer?: string;
   score?: number;
   sequence?: number[];
+  staffCode?: string;
 }
 
-export type Outcome = 'passed' | 'wrong' | 'failed' | 'too_fast' | 'steps_missing';
+export type Outcome = 'passed' | 'wrong' | 'failed' | 'too_fast' | 'steps_missing' | 'staff_code';
 
 export interface SubmitResult {
   outcome: Outcome;

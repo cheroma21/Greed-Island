@@ -78,6 +78,14 @@ const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
     code: Codes.FAILED_PRECONDITION,
     message: 'you need a remote party card in your Deck',
   },
+  partner_paused: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'this place isn\u2019t hosting challenges right now',
+  },
+  partner_full: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'this place is hosting all the players it can: try again later',
+  },
   shop_not_found: { code: Codes.NOT_FOUND, message: 'that shop is closed' },
   not_stocked: { code: Codes.FAILED_PRECONDITION, message: 'this shop doesn\u2019t deal in that' },
   price_changed: { code: Codes.ABORTED, message: 'the price just changed: look again' },

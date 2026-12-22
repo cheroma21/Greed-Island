@@ -10,6 +10,7 @@ import {
 } from '../core/challenges';
 import { configFromContext } from '../core/config';
 import { Codes, rpcError } from '../core/errors';
+import { distanceMeters } from '../core/geo';
 import {
   grade,
   graderBrief,
@@ -27,9 +28,20 @@ import { noteKeyCardCount } from './cards';
 import { requireVerifiedAccount } from './context';
 import { currentSeasonId, withDb } from './db';
 import { membersWithLeader, partyOf, type Party } from './parties';
+import { checkStaffCode } from './partners';
 import { loadSettings, requireFreshLocation } from './world';
 
 const POINT = 'ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography';
+
+interface PartnerFacts {
+  active: boolean;
+  hasRoom: boolean;
+  /** Wrapped code secret. Server-side only. */
+  wrappedSecret: string;
+  lat: number;
+  lng: number;
+  radiusM: number;
+}
 
 interface ChallengeRow {
   id: string;
@@ -37,6 +49,7 @@ interface ChallengeRow {
   intro: string;
   status: ChallengeStatus;
   eventOpen: boolean;
+  partner: PartnerFacts | null;
   delivery: 'web' | 'native';
   cardId: string | null;
   tier: string | null;
@@ -73,11 +86,15 @@ const CHALLENGE_COLUMNS = `
   c.time_limit_minutes, c.max_attempts, c.retry_minutes, c.grader::text AS grader,
   (SELECT count(*)::int FROM game.challenge_steps x WHERE x.challenge_id = c.id) AS steps,
   c.xp, c.currency_min, c.currency_max, c.loot_table_id::text AS loot_table_id,
-  (c.event_id IS NULL OR game.event_live(e)) AS event_open
+  (c.event_id IS NULL OR game.event_live(e)) AS event_open,
+  p.active AS partner_active, p.wrapped_secret, p.radius_m AS partner_radius,
+  ST_Y(p.point::geometry) AS partner_lat, ST_X(p.point::geometry) AS partner_lng,
+  (p.slot_capacity IS NULL OR game.partner_slot_used(p) < p.slot_capacity) AS partner_room
   FROM game.challenges c
   LEFT JOIN game.card_defs d ON d.id = c.card_def_id
   LEFT JOIN game.supply s ON s.card_def_id = c.card_def_id
-  LEFT JOIN game.events e ON e.id = c.event_id`;
+  LEFT JOIN game.events e ON e.id = c.event_id
+  LEFT JOIN game.partners p ON p.id = c.partner_id`;
 
 function toChallenge(r: nkruntime.SqlQueryResult[number]): ChallengeRow {
   return {
@@ -86,6 +103,17 @@ function toChallenge(r: nkruntime.SqlQueryResult[number]): ChallengeRow {
     intro: String(r.intro),
     status: String(r.status) as ChallengeStatus,
     eventOpen: r.event_open === true,
+    partner:
+      r.wrapped_secret === null
+        ? null
+        : {
+            active: r.partner_active === true,
+            hasRoom: r.partner_room === true,
+            wrappedSecret: String(r.wrapped_secret),
+            lat: Number(r.partner_lat),
+            lng: Number(r.partner_lng),
+            radiusM: Number(r.partner_radius),
+          },
     delivery: r.delivery === 'native' ? 'native' : 'web',
     cardId: r.card_id === null ? null : String(r.card_id),
     tier: r.tier === null ? null : String(r.tier),
@@ -319,7 +347,7 @@ function sessionView(
     attemptsLeft: Math.max(0, c.maxAttempts - s.attempts),
     steps: stepNames(nk, c.id),
     stepsDone: s.stepsDone,
-    grader: graderBrief(c.grader, s.secret),
+    grader: { ...graderBrief(c.grader, s.secret), ...(c.partner ? { staffCode: true } : {}) },
     delivery: c.delivery,
     bundle: c.delivery === 'web' && c.bundleId ? bundleFor(ctx, nk, c.bundleId) : null,
     nativeModule: c.nativeModule,
@@ -365,11 +393,8 @@ export function rpcChallengeStart(
     let row;
     try {
       row = nk.sqlQuery(
-        `INSERT INTO game.challenge_sessions
-           (challenge_id, season_id, user_id, secret, expires_at, party_id, participants)
-         VALUES ($1, $2, $3, $4::jsonb, now() + make_interval(mins => $5), $6::uuid,
-                 string_to_array($7, ',')::uuid[])
-         RETURNING id::text AS id`,
+        `SELECT game.open_challenge_session($1, $2, $3, $4::jsonb, $5, $6::uuid,
+                  string_to_array($7, ',')::uuid[])::text AS id`,
         [
           c.id,
           seasonId,
@@ -477,12 +502,22 @@ export function rpcChallengeSubmit(
   const submission = parseSubmission(body.submission);
   const s0 = withDb(logger, 'load session', () => loadSession(nk, userId, sessionId));
   const settings = loadSettings(nk, s0.seasonId);
-  requireFreshLocation(nk, logger, userId, settings);
+  const here = requireFreshLocation(nk, logger, userId, settings);
 
   const out = withDb(logger, 'challenge submit', () => {
     const s = loadSession(nk, userId, sessionId);
     const c = loadChallenge(nk, s.challengeId, { lat: 0, lng: 0 });
     if (!c.grader) throw rpcError(Codes.FAILED_PRECONDITION, 'this challenge is not ready yet');
+    let codeOk: boolean | null | undefined;
+    if (c.partner) {
+      if (distanceMeters(here, c.partner) > c.partner.radiusM) {
+        throw rpcError(Codes.FAILED_PRECONDITION, 'go back to the host to finish this challenge');
+      }
+      codeOk =
+        submission.staffCode === undefined
+          ? null
+          : checkStaffCode(ctx, nk, c.partner.wrappedSecret, submission.staffCode);
+    }
     const verdict = grade(
       c.grader,
       submission,
@@ -491,6 +526,7 @@ export function rpcChallengeSubmit(
         stepsDone: s.stepsDone,
         totalSteps: c.steps,
         secret: s.secret,
+        staffCode: codeOk,
       },
       (input) => nk.sha256Hash(input),
     );
@@ -510,7 +546,7 @@ export function rpcChallengeSubmit(
       );
       if (res.rowsAffected !== 1) throw rpcError(Codes.ABORTED, 'try that again');
       return {
-        outcome: failed ? 'failed' : 'wrong',
+        outcome: failed ? 'failed' : verdict.reason,
         attemptsLeft: c.maxAttempts - attempts,
         retryMinutes: failed ? c.retryMinutes : undefined,
       };

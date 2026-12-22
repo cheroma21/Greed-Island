@@ -5,6 +5,7 @@ import { CardsPage } from './pages/Cards';
 import { ChallengesPage } from './pages/Challenges';
 import { EventsPage, MonstersPage, WorldPage } from './pages/Content';
 import { LedgerPage } from './pages/Ledger';
+import { PartnersPage } from './pages/Partners';
 import { PlayersPage } from './pages/Players';
 import { ReportsPage } from './pages/Reports';
 import { SeasonsPage } from './pages/Seasons';
@@ -17,6 +18,7 @@ const TABS = [
   'monsters',
   'world',
   'events',
+  'partners',
   'settings',
   'players',
   'reports',
@@ -112,7 +114,10 @@ function Console({ onSignOut }: { onSignOut: () => void }) {
       <main>
         {tab === 'seasons' && <SeasonsPage seasons={list} onChange={seasons.reload} />}
         {tab === 'reports' && <ReportsPage />}
-        {tab !== 'seasons' && tab !== 'reports' && !selected && <p>Create a season first.</p>}
+        {tab === 'partners' && <PartnersPage />}
+        {tab !== 'seasons' && tab !== 'reports' && tab !== 'partners' && !selected && (
+          <p>Create a season first.</p>
+        )}
         {tab === 'cards' && selected && <CardsPage key={selected.id} season={selected} />}
         {tab === 'challenges' && selected && <ChallengesPage key={selected.id} season={selected} />}
         {tab === 'monsters' && selected && <MonstersPage key={selected.id} season={selected} />}

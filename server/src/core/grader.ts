@@ -13,13 +13,16 @@ export type HashFn = (input: string) => string;
  * - sequence: the server generates a per-session sequence (a memory game shows it);
  *   the player must repeat it.
  * - steps: completing every chain check-in is the whole challenge.
+ * - staff: the partner's rotating staff code is the whole check (for example, staff
+ *   confirm a donation).
  * Any kind may also require all chain steps first, and a minimum time.
  */
 export type Grader =
   | { kind: 'answer'; salt: string; hashes: string[]; minSeconds: number }
   | { kind: 'score'; min: number; max: number; minSeconds: number }
   | { kind: 'sequence'; length: number; symbols: number; minSeconds: number }
-  | { kind: 'steps'; minSeconds: number };
+  | { kind: 'steps'; minSeconds: number }
+  | { kind: 'staff'; minSeconds: number };
 
 export type GraderKind = Grader['kind'];
 
@@ -27,6 +30,8 @@ export interface Submission {
   answer?: string;
   score?: number;
   sequence?: number[];
+  /** The code partner staff show, for a partner-hosted challenge. */
+  staffCode?: string;
 }
 
 export interface SessionFacts {
@@ -35,11 +40,17 @@ export interface SessionFacts {
   totalSteps: number;
   /** Per-session values from the session's secret (e.g. the generated sequence). */
   secret: { sequence?: number[] };
+  /** Partner-hosted only: whether the submitted staff code was right (null: none sent). */
+  staffCode?: boolean | null;
 }
 
 export type Verdict =
   | { pass: true }
-  | { pass: false; reason: 'wrong' | 'too_fast' | 'steps_missing'; countsAsAttempt: boolean };
+  | {
+      pass: false;
+      reason: 'wrong' | 'too_fast' | 'steps_missing' | 'staff_code';
+      countsAsAttempt: boolean;
+    };
 
 const bad = (m: string) => rpcError(Codes.INVALID_ARGUMENT, m);
 
@@ -113,8 +124,10 @@ export function parseGraderInput(
       };
     case 'steps':
       return { kind: 'steps', minSeconds };
+    case 'staff':
+      return { kind: 'staff', minSeconds };
     default:
-      throw bad('grader.kind must be answer, score, sequence or steps');
+      throw bad('grader.kind must be answer, score, sequence, steps or staff');
   }
 }
 
@@ -129,7 +142,14 @@ export function graderSummary(g: Grader): Record<string, unknown> {
  * Tiered verification: Legendary and Mythic Key cards need an input only obtainable on
  * site (an answer or code). A client-reported score is never enough above Rare.
  */
-export function tierAllowsGrader(tier: string | null, kind: GraderKind, steps: number): boolean {
+export function tierAllowsGrader(
+  tier: string | null,
+  kind: GraderKind,
+  steps: number,
+  hasPartner = false,
+): boolean {
+  // The staff code can only be read on site, so it is strong enough for any tier.
+  if (kind === 'staff') return hasPartner;
   if (kind === 'steps' && steps === 0) return false;
   if (tier === 'mythic' || tier === 'legendary') return kind === 'answer';
   if (tier === 'epic') return kind !== 'score';
@@ -153,6 +173,8 @@ export function graderBrief(g: Grader, secret: SessionFacts['secret']): Record<s
       return { kind: 'sequence', symbols: g.symbols, sequence: secret.sequence ?? [] };
     case 'steps':
       return { kind: 'steps' };
+    case 'staff':
+      return { kind: 'staff' };
   }
 }
 
@@ -165,6 +187,12 @@ export function parseSubmission(raw: unknown): Submission {
   if (o.answer !== undefined) {
     if (typeof o.answer !== 'string' || o.answer.length > 200) throw bad('answer must be text');
     out.answer = o.answer;
+  }
+  if (o.staffCode !== undefined) {
+    if (typeof o.staffCode !== 'string' || o.staffCode.length > 20) {
+      throw bad('staffCode must be text');
+    }
+    out.staffCode = o.staffCode;
   }
   if (o.score !== undefined) {
     if (typeof o.score !== 'number' || !Number.isFinite(o.score))
@@ -195,6 +223,13 @@ export function grade(g: Grader, sub: Submission, facts: SessionFacts, hash: Has
   if (facts.elapsedSeconds < g.minSeconds) {
     return { pass: false, reason: 'too_fast', countsAsAttempt: false };
   }
+  // Forgetting the staff code costs nothing; guessing it does.
+  if (facts.staffCode === null) {
+    return { pass: false, reason: 'staff_code', countsAsAttempt: false };
+  }
+  if (facts.staffCode === false) {
+    return { pass: false, reason: 'staff_code', countsAsAttempt: true };
+  }
   const wrong: Verdict = { pass: false, reason: 'wrong', countsAsAttempt: true };
   switch (g.kind) {
     case 'answer':
@@ -212,6 +247,9 @@ export function grade(g: Grader, sub: Submission, facts: SessionFacts, hash: Has
     }
     case 'steps':
       return { pass: true };
+    case 'staff':
+      // Fails closed if the challenge lost its partner.
+      return facts.staffCode === true ? { pass: true } : wrong;
   }
 }
 
@@ -240,6 +278,8 @@ export function readGrader(raw: unknown): Grader | null {
         : null;
     case 'steps':
       return { kind: 'steps', minSeconds };
+    case 'staff':
+      return { kind: 'staff', minSeconds };
     default:
       return null;
   }

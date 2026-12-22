@@ -50,7 +50,24 @@ export function audit(
   );
 }
 
-/** Email sign-in is for Game Masters only, and never creates an account. */
+/** Validates `{ email, password }` for a console or portal login. */
+export function parseLogin(input: Record<string, unknown>): { email: string; password: string } {
+  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+  if (!EMAIL_RE.test(email)) throw rpcError(Codes.INVALID_ARGUMENT, 'a valid email is required');
+  const password = typeof input.password === 'string' ? input.password : '';
+  if (password.length < MIN_ADMIN_PASSWORD) {
+    throw rpcError(
+      Codes.INVALID_ARGUMENT,
+      `password must be at least ${MIN_ADMIN_PASSWORD} characters`,
+    );
+  }
+  return { email, password };
+}
+
+/**
+ * Email sign-in is for Game Masters (console) and partner staff (portal), and never
+ * creates an account.
+ */
 export function beforeAuthenticateEmail(
   _ctx: nkruntime.Context,
   logger: nkruntime.Logger,
@@ -58,10 +75,14 @@ export function beforeAuthenticateEmail(
   data: nkruntime.AuthenticateEmailRequest,
 ): nkruntime.AuthenticateEmailRequest {
   const email = (data.account?.email ?? '').trim().toLowerCase();
-  const rows = nk.sqlQuery('SELECT 1 FROM game.admins WHERE email = $1', [email]);
+  const rows = nk.sqlQuery(
+    `SELECT 1 FROM game.admins WHERE email = $1
+     UNION ALL SELECT 1 FROM game.partners WHERE login_email = $1`,
+    [email],
+  );
   if (rows.length === 0) {
-    logger.warn('rejected email sign-in for a non-admin address');
-    throw rpcError(Codes.PERMISSION_DENIED, 'email sign-in is for Game Masters only');
+    logger.warn('rejected email sign-in for an unknown address');
+    throw rpcError(Codes.PERMISSION_DENIED, 'that email has no login here');
   }
   data.create = false;
   return data;
@@ -75,15 +96,10 @@ export function rpcAdminCreate(
   payload: string,
 ): string {
   if (ctx.userId) throw rpcError(Codes.PERMISSION_DENIED, 'server-to-server only');
-  const input = parseObjectPayload(payload);
-  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
-  if (!EMAIL_RE.test(email)) throw rpcError(Codes.INVALID_ARGUMENT, 'a valid email is required');
-  const password = typeof input.password === 'string' ? input.password : '';
-  if (password.length < MIN_ADMIN_PASSWORD) {
-    throw rpcError(
-      Codes.INVALID_ARGUMENT,
-      `password must be at least ${MIN_ADMIN_PASSWORD} characters`,
-    );
+  const { email, password } = parseLogin(parseObjectPayload(payload));
+  // Partner staff must never become Game Masters.
+  if (nk.sqlQuery('SELECT 1 FROM game.partners WHERE login_email = $1', [email]).length > 0) {
+    throw rpcError(Codes.ALREADY_EXISTS, 'that email is a partner login');
   }
   let result: nkruntime.AuthResult;
   try {

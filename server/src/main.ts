@@ -98,6 +98,13 @@ import {
   rpcAdminShopList,
   rpcAdminShopUpsert,
 } from './rpc/adminEvents';
+import {
+  rpcAdminPartnerDelete,
+  rpcAdminPartnerList,
+  rpcAdminPartnerLogin,
+  rpcAdminPartnerUpsert,
+} from './rpc/adminPartners';
+import { rpcPartnerHome } from './rpc/partners';
 import { rpcShopsHere, rpcShopTrade } from './rpc/shops';
 import { rpcSpawnsNearby } from './rpc/spawns';
 
@@ -202,6 +209,11 @@ function InitModule(
   initializer.registerRpc('admin_shop_list', rpcAdminShopList);
   initializer.registerRpc('admin_shop_upsert', rpcAdminShopUpsert);
   initializer.registerRpc('admin_shop_delete', rpcAdminShopDelete);
+  initializer.registerRpc('partner_home', rpcPartnerHome);
+  initializer.registerRpc('admin_partner_list', rpcAdminPartnerList);
+  initializer.registerRpc('admin_partner_upsert', rpcAdminPartnerUpsert);
+  initializer.registerRpc('admin_partner_delete', rpcAdminPartnerDelete);
+  initializer.registerRpc('admin_partner_login', rpcAdminPartnerLogin);
   initializer.registerRpc('admin_report_list', rpcAdminReportList);
   initializer.registerRpc('admin_report_resolve', rpcAdminReportResolve);
 

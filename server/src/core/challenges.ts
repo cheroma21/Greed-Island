@@ -45,6 +45,8 @@ export interface ChallengeInput {
   cardId: string | null;
   /** Set: the challenge exists only while this event is live. */
   eventId: string | null;
+  /** Set: hosted by this partner, and passing needs its staff code. */
+  partnerId: string | null;
   title: string;
   intro: string;
   delivery: 'web' | 'native';
@@ -131,6 +133,7 @@ export function parseChallengeInput(raw: Record<string, unknown>): ChallengeInpu
   return {
     cardId: id(raw.cardId, 'cardId'),
     eventId: id(raw.eventId, 'eventId'),
+    partnerId: id(raw.partnerId, 'partnerId'),
     title: text(raw.title, 'title', 1, 80),
     intro: text(raw.intro, 'intro', 0, 1000, ''),
     delivery,
@@ -177,6 +180,8 @@ export interface StartFacts {
   completed: boolean;
   /** Copies left of its Key card, or null for no Key card. */
   available: number | null;
+  /** Partner-hosted only: whether it is hosting, and has a place left in this slot. */
+  partner?: { active: boolean; hasRoom: boolean } | null;
   hasBundle: boolean;
   delivery: 'web' | 'native';
   activeSession: boolean;
@@ -194,6 +199,10 @@ export function startBlocker(f: StartFacts): string | null {
   const group = groupBlocker(f.groupMin, f.groupMax, f.group ?? SOLO);
   if (group) return group;
   if (f.delivery === 'web' && !f.hasBundle) return 'this challenge is not ready yet';
+  if (f.partner && !f.partner.active) return 'this place isn\u2019t hosting challenges right now';
+  if (f.partner && !f.partner.hasRoom) {
+    return 'this place is hosting all the players it can: try again later';
+  }
   if (f.activeSession) return 'finish your current challenge first';
   if (f.retryInSeconds > 0) {
     return `try again in ${Math.max(1, Math.ceil(f.retryInSeconds / 60))} min`;
