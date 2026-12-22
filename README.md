@@ -135,8 +135,3 @@ real service by configuration only:
   the server and in the web apps only.
 - **AI characters haven't been tried with a real model.** Tests use canned replies and a
   fake API response. Needs an API key and an `NPC_MODELS` choice.
-- **iOS build of Phase 5d is unverified.** The Swift for party battles, duels and the
-  remote party card (commit `116353d`) has never been compiled or unit tested: GitHub had
-  no macOS runner free for the CI job on three attempts. The last commit whose iOS job
-  passed is `aa4962d`. Close this item once the "iOS (build + unit tests)" job passes, or
-  after a clean build and test run in Xcode.
