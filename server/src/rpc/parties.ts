@@ -85,6 +85,22 @@ export function membersWithLeader(
   );
 }
 
+/** The season's party limit, raised by a live event the leader is standing in. */
+function partyMaxSize(
+  nk: nkruntime.Nakama,
+  leaderId: string,
+  seasonId: string,
+  settings: SeasonSettings,
+): number {
+  const r = nk.sqlQuery(
+    `SELECT max(e.party_max_size) AS n FROM game.events e
+     JOIN game.location_state l ON l.user_id = $1 AND ST_Intersects(e.area, l.last_point)
+     WHERE e.season_id = $2 AND game.event_live(e)`,
+    [leaderId, seasonId],
+  )[0];
+  return Math.max(settings.partyMaxSize, Number(r?.n ?? 0));
+}
+
 function partyView(
   nk: nkruntime.Nakama,
   userId: string,
@@ -136,7 +152,7 @@ function partyView(
     party: party && {
       partyId: party.partyId,
       leaderId: party.leaderId,
-      maxSize: settings.partyMaxSize,
+      maxSize: partyMaxSize(nk, party.leaderId, seasonId, settings),
       members: party.members.map((m) => {
         const reason = m.userId === userId ? null : togetherProblem(nk, userId, m.userId, settings);
         return { ...m, together: reason === null, reason };
@@ -202,7 +218,7 @@ export function rpcPartyInvite(
       blocked: blockedEither(nk, userId, target),
       targetInParty: partyOf(nk, target, seasonId) !== null,
       seatsTaken,
-      maxSize: settings.partyMaxSize,
+      maxSize: partyMaxSize(nk, userId, seasonId, settings),
     });
     if (blocker) throw rpcError(Codes.FAILED_PRECONDITION, blocker);
     requireTogether(nk, userId, target, settings);
@@ -242,7 +258,11 @@ export function rpcPartyJoin(
     if (!invite) throw rpcError(Codes.FAILED_PRECONDITION, 'that invitation has expired');
     requireTogether(nk, userId, String(invite.by), settings);
     nk.sqlExec('SELECT game.ensure_player($1, $2)', [userId, seasonId]);
-    nk.sqlQuery('SELECT game.party_join($1, $2, $3)', [partyId, userId, settings.partyMaxSize]);
+    nk.sqlQuery('SELECT game.party_join($1, $2, $3)', [
+      partyId,
+      userId,
+      partyMaxSize(nk, String(invite.by), seasonId, settings),
+    ]);
     return partyView(nk, userId, seasonId, settings);
   });
   logger.info('party join: %s joined %s', userId, partyId);

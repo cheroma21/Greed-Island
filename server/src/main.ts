@@ -90,6 +90,15 @@ import {
   rpcTradeOffer,
   rpcTradeOpen,
 } from './rpc/trades';
+import {
+  rpcAdminEventDelete,
+  rpcAdminEventList,
+  rpcAdminEventUpsert,
+  rpcAdminShopDelete,
+  rpcAdminShopList,
+  rpcAdminShopUpsert,
+} from './rpc/adminEvents';
+import { rpcShopsHere, rpcShopTrade } from './rpc/shops';
 import { rpcSpawnsNearby } from './rpc/spawns';
 
 function InitModule(
@@ -185,6 +194,14 @@ function InitModule(
   initializer.registerRpc('trade_offer', rpcTradeOffer);
   initializer.registerRpc('trade_confirm', rpcTradeConfirm);
   initializer.registerRpc('trade_cancel', rpcTradeCancel);
+  initializer.registerRpc('shops_here', rpcShopsHere);
+  initializer.registerRpc('shop_trade', rpcShopTrade);
+  initializer.registerRpc('admin_event_list', rpcAdminEventList);
+  initializer.registerRpc('admin_event_upsert', rpcAdminEventUpsert);
+  initializer.registerRpc('admin_event_delete', rpcAdminEventDelete);
+  initializer.registerRpc('admin_shop_list', rpcAdminShopList);
+  initializer.registerRpc('admin_shop_upsert', rpcAdminShopUpsert);
+  initializer.registerRpc('admin_shop_delete', rpcAdminShopDelete);
   initializer.registerRpc('admin_report_list', rpcAdminReportList);
   initializer.registerRpc('admin_report_resolve', rpcAdminReportResolve);
 

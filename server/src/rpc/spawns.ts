@@ -1,4 +1,5 @@
 import { spawnsNear, timeBucket } from '../core/spawns';
+import { iso } from './admin';
 import { requireVerifiedAccount } from './context';
 import { currentSeasonId, withDb } from './db';
 import { loadMonsters, loadSettings, loadSpawnWorld, requireFreshLocation } from './world';
@@ -109,5 +110,16 @@ export function rpcSpawnsNearby(
     availableAt: r.resting === true ? String(r.available_at) : null,
   }));
 
-  return JSON.stringify({ spawns, lairs, engageMeters: settings.engageMeters });
+  // Only events the player is standing in: upcoming ones are never announced here.
+  const events = withDb(logger, 'events here', () =>
+    nk.sqlQuery(
+      `SELECT e.name, ${iso('e.ends_at')} AS ends_at FROM game.events e
+       WHERE e.season_id = $1 AND game.event_live(e)
+         AND ST_Intersects(e.area, ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography)
+       ORDER BY e.ends_at`,
+      [seasonId, here.lng, here.lat],
+    ),
+  ).map((r) => ({ name: String(r.name), endsAt: String(r.ends_at) }));
+
+  return JSON.stringify({ spawns, lairs, events, engageMeters: settings.engageMeters });
 }

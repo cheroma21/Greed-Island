@@ -43,6 +43,8 @@ export interface StepInput {
 
 export interface ChallengeInput {
   cardId: string | null;
+  /** Set: the challenge exists only while this event is live. */
+  eventId: string | null;
   title: string;
   intro: string;
   delivery: 'web' | 'native';
@@ -128,6 +130,7 @@ export function parseChallengeInput(raw: Record<string, unknown>): ChallengeInpu
 
   return {
     cardId: id(raw.cardId, 'cardId'),
+    eventId: id(raw.eventId, 'eventId'),
     title: text(raw.title, 'title', 1, 80),
     intro: text(raw.intro, 'intro', 0, 1000, ''),
     delivery,
@@ -161,6 +164,8 @@ export function parseChallengeInput(raw: Record<string, unknown>): ChallengeInpu
 /** What the server knows when a player asks to start. */
 export interface StartFacts {
   status: ChallengeStatus;
+  /** False when it is gated by an event that isn't live. Absent: not gated. */
+  eventOpen?: boolean;
   distanceM: number;
   radiusM: number;
   daylightOnly: boolean;
@@ -181,7 +186,7 @@ export interface StartFacts {
 
 /** Why a challenge can't be started now, as a player-facing message, or null. */
 export function startBlocker(f: StartFacts): string | null {
-  if (f.status !== 'live') return 'this challenge is not open';
+  if (f.status !== 'live' || f.eventOpen === false) return 'this challenge is not open';
   if (f.distanceM > f.radiusM) return 'you need to be at the challenge to start it';
   if (f.completed) return 'you have already completed this challenge';
   if (f.available !== null && f.available <= 0) return 'every copy of this card has been claimed';

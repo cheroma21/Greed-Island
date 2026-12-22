@@ -3,7 +3,7 @@ import { AdminApi, sessionTokenStore, type Season } from './api';
 import { ApiContext, useAction, useApi, useLoad } from './hooks';
 import { CardsPage } from './pages/Cards';
 import { ChallengesPage } from './pages/Challenges';
-import { MonstersPage, WorldPage } from './pages/Content';
+import { EventsPage, MonstersPage, WorldPage } from './pages/Content';
 import { LedgerPage } from './pages/Ledger';
 import { PlayersPage } from './pages/Players';
 import { ReportsPage } from './pages/Reports';
@@ -16,6 +16,7 @@ const TABS = [
   'challenges',
   'monsters',
   'world',
+  'events',
   'settings',
   'players',
   'reports',
@@ -116,6 +117,7 @@ function Console({ onSignOut }: { onSignOut: () => void }) {
         {tab === 'challenges' && selected && <ChallengesPage key={selected.id} season={selected} />}
         {tab === 'monsters' && selected && <MonstersPage key={selected.id} season={selected} />}
         {tab === 'world' && selected && <WorldPage key={selected.id} season={selected} />}
+        {tab === 'events' && selected && <EventsPage key={selected.id} season={selected} />}
         {tab === 'settings' && selected && <SettingsPage key={selected.id} season={selected} />}
         {tab === 'players' && selected && <PlayersPage key={selected.id} season={selected} />}
         {tab === 'ledger' && selected && <LedgerPage key={selected.id} season={selected} />}

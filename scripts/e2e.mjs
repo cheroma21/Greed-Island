@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// End-to-end check of the Phase 1-5 server flow against a running local stack
+// End-to-end check of the Phase 1-6 server flow against a running local stack
 // (`npm run dev:up`). Uses only dev-mode features: device auth, console SMS
 // (code 000000) and ATTEST_MODE=off.
 import assert from 'node:assert/strict';
@@ -1260,5 +1260,155 @@ for (const [id, payload] of [
   res = await rpc(admin, id, payload);
   assert.equal(res.status, 200, `${id}: ${JSON.stringify(res.body)}`);
 }
+
+console.log('Phase 6 e2e: events, shops');
+
+const must = async (t, id, payload) => {
+  const r = await rpc(t, id, payload);
+  assert.equal(r.status, 200, `${id}: ${JSON.stringify(r.body)}`);
+  return r.body;
+};
+// Another part of town, on its own.
+const MARKET = { lat: 30.4702, lng: -91.1405 };
+const around = (p, d = 0.01) => ({
+  type: 'Polygon',
+  coordinates: [
+    [
+      [p.lng - d, p.lat - d],
+      [p.lng + d, p.lat - d],
+      [p.lng + d, p.lat + d],
+      [p.lng - d, p.lat + d],
+      [p.lng - d, p.lat - d],
+    ],
+  ],
+});
+const eve = await newPlayer();
+await standAt(eve, MARKET);
+
+const parade = (
+  await must(admin, 'admin_monster_upsert', {
+    seasonId: season.id,
+    name: `E2E Event Monster ${randomUUID().slice(0, 4)}`,
+    level: 1,
+    stats: { hp: 1, atk: 0, def: 0, spd: 1 },
+    xp: 1,
+    roams: false,
+  })
+).monster;
+const hoursAway = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
+const eventFields = {
+  name: 'E2E Event',
+  geometry: around(MARKET),
+  startsAt: hoursAway(1),
+  endsAt: hoursAway(2),
+  spawnPool: [{ monsterId: parade.id, weight: 1 }],
+  spawnBonus: 5,
+  partyMaxSize: 10,
+};
+const event = (await must(admin, 'admin_event_upsert', { seasonId: season.id, ...eventFields }))
+  .event;
+assert.equal(event.phase, 'upcoming');
+const gated = (
+  await must(admin, 'admin_challenge_upsert', {
+    seasonId: season.id,
+    ...MARKET,
+    radiusM: 60,
+    status: 'live',
+    title: 'E2E Event Challenge',
+    eventId: event.id,
+    delivery: 'native',
+    nativeModule: 'echo',
+    grader: { kind: 'sequence', length: 4, symbols: 4 },
+  })
+).challenge;
+const seesGated = async () =>
+  (await must(eve.token, 'challenges_here')).challenges.some((c) => c.challengeId === gated.id);
+const eventMonsters = async () => {
+  const r = await must(eve.token, 'spawns_nearby');
+  return { events: r.events, spawns: r.spawns.filter((x) => x.name === parade.name) };
+};
+assert.equal(await seesGated(), false);
+res = await rpc(eve.token, 'challenge_start', envelope({ challengeId: gated.id }));
+assert.equal(res.status, 400);
+let festival = await eventMonsters();
+assert.deepEqual([festival.events, festival.spawns], [[], []], 'nothing shows before it starts');
+
+const open = { id: event.id, ...eventFields, startsAt: hoursAway(-1) };
+assert.equal((await must(admin, 'admin_event_upsert', open)).event.phase, 'live');
+assert.equal(await seesGated(), true);
+festival = await eventMonsters();
+assert.equal(festival.events[0]?.name, 'E2E Event');
+assert.ok(festival.spawns.length > 0, 'the event brings extra monsters');
+await must(admin, 'admin_event_upsert', { ...open, status: 'postponed' });
+assert.equal(await seesGated(), false);
+assert.deepEqual((await eventMonsters()).spawns, []);
+res = await rpc(admin, 'admin_event_delete', { id: event.id });
+assert.equal(res.status, 400, 'an event with challenges stays');
+ok('an event opens its challenge and brings extra monsters only while it is live');
+
+await must(admin, 'admin_challenge_delete', { id: gated.id });
+await must(admin, 'admin_event_delete', { id: event.id });
+await must(admin, 'admin_monster_delete', { id: parade.id });
+
+const snack = (
+  await must(admin, 'admin_card_upsert', {
+    seasonId: season.id,
+    kind: 'consumable',
+    name: `Test Snack ${randomUUID().slice(0, 4)}`,
+  })
+).card;
+const shop = (
+  await must(admin, 'admin_shop_upsert', {
+    seasonId: season.id,
+    name: 'E2E Shop',
+    geometry: around(MARKET),
+    items: [{ cardId: snack.id, price: 10, buyback: 4 }],
+  })
+).shop;
+res = await rpc(admin, 'admin_shop_upsert', {
+  seasonId: season.id,
+  name: 'E2E Shop Two',
+  geometry: around(PLAZA),
+  items: [{ cardId: snack.id, buyback: 11 }],
+});
+assert.equal(res.status, 400);
+assert.match(res.body.message, /farm/);
+res = await rpc(admin, 'admin_shop_upsert', {
+  seasonId: season.id,
+  name: 'E2E Shop Two',
+  geometry: around(PLAZA),
+  items: [{ cardId: challengeCard.id, price: 1 }],
+});
+assert.equal(res.status, 400, 'Key cards are never sold');
+res = await must(eve.token, 'shops_here');
+const stock = res.shops.find((s) => s.shopId === shop.id);
+assert.equal(stock.items[0].price, 10);
+const deal = (side, qty, unitPrice) =>
+  rpc(
+    eve.token,
+    'shop_trade',
+    envelope({ shopId: shop.id, cardId: snack.id, side, qty, unitPrice }),
+  );
+res = await deal('buy', 1, 10);
+assert.equal(res.status, 400);
+assert.match(res.body.message, /afford/);
+await must(admin, 'admin_grant', { userId: eve.userId, cardId: snack.id, qty: 3 });
+res = await deal('sell', 3, 4);
+assert.equal(res.body.currency, 12, JSON.stringify(res.body));
+res = await deal('buy', 1, 9);
+assert.equal(res.status, 409, 'the price must be the one shown');
+res = await deal('buy', 1, 10);
+assert.equal(res.body.currency, 2, JSON.stringify(res.body));
+assert.equal((await must(eve.token, 'inventory_get')).commons[0].qty, 1);
+await standAt(ana, PLAZA);
+res = await rpc(
+  ana.token,
+  'shop_trade',
+  envelope({ shopId: shop.id, cardId: snack.id, side: 'buy', qty: 1, unitPrice: 10 }),
+);
+assert.equal(res.status, 400);
+assert.match(res.body.message, /neighborhood/);
+await must(admin, 'admin_shop_delete', { id: shop.id });
+ok('a shop trades Commons for currency at the shown price, only inside its district');
 
 console.log(`All ${step} checks passed.`);

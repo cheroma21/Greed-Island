@@ -165,12 +165,23 @@ export interface Exclusion {
   polygons: Polygon[];
 }
 
+/** A live event: extra monsters inside its area, on top of the usual spawns. */
+export interface EventSpawns {
+  id: string;
+  polygons: Polygon[];
+  pool: PoolEntry[];
+  /** Extra spawn points drawn per cell; those outside the area are dropped. */
+  bonus: number;
+}
+
 export interface SpawnWorld {
   seasonId: string;
   /** Roaming monsters that appear anywhere no habitat covers. */
   defaultPool: PoolEntry[];
   habitats: Habitat[];
   exclusions: Exclusion[];
+  /** Live events only. */
+  events?: EventSpawns[];
   timeOfDay: TimeOfDay;
   perCellMin: number;
   perCellMax: number;
@@ -204,8 +215,9 @@ export function spawnId(bucket: number, cell: string, index: number): string {
   return `${bucket}.${cell}.${index}`;
 }
 
+/** `bucket.cell.index`, or `bucket.cell.event.index` for an event's extra spawn. */
 export function parseSpawnId(id: string): { bucket: number; cell: string; index: number } | null {
-  const m = /^(\d{1,12})\.([0-9b-hjkmnp-z]{7})\.(\d{1,2})$/.exec(id);
+  const m = /^(\d{1,12})\.([0-9b-hjkmnp-z]{7})\.(?:[0-9a-f]{12}\.)?(\d{1,2})$/.exec(id);
   if (!m) return null;
   return { bucket: Number(m[1]), cell: m[2] ?? '', index: Number(m[3]) };
 }
@@ -235,7 +247,26 @@ export function cellSpawns(world: SpawnWorld, cell: Cell, bucket: number): Spawn
     if (!monsterId) continue;
     spawns.push({ spawnId: spawnId(bucket, cell.hash, i), monsterId, ...point });
   }
-  return spawns;
+  return [...spawns, ...(world.events ?? []).flatMap((e) => eventSpawns(world, e, cell, bucket))];
+}
+
+/** Seeded and numbered per event, so one opening or closing never moves other spawns. */
+function eventSpawns(world: SpawnWorld, event: EventSpawns, cell: Cell, bucket: number): Spawn[] {
+  const rng = seedRng(`${world.seasonId}|${cell.hash}|${bucket}|event|${event.id}`);
+  const tag = event.id.slice(-12);
+  const out: Spawn[] = [];
+  for (let i = 0; i < event.bonus; i++) {
+    const point = {
+      lat: cell.minLat + nextFloat(rng) * (cell.maxLat - cell.minLat),
+      lng: cell.minLng + nextFloat(rng) * (cell.maxLng - cell.minLng),
+    };
+    const pickRng = seedRng(`${world.seasonId}|${cell.hash}|${bucket}|event|${event.id}|${i}`);
+    if (!event.polygons.some((p) => inPolygon(point, p))) continue;
+    if (world.exclusions.some((x) => x.polygons.some((p) => inPolygon(point, p)))) continue;
+    const monsterId = pickFromPool(pickRng, event.pool, world.timeOfDay);
+    if (monsterId) out.push({ spawnId: `${bucket}.${cell.hash}.${tag}.${i}`, monsterId, ...point });
+  }
+  return out;
 }
 
 /** Every spawn within `radiusM` of a point, nearest first, with its distance. */

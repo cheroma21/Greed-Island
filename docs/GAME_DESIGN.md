@@ -228,6 +228,8 @@ remote players to one battle).
 - **Earning currency:** monsters, challenges and selling items to NPCs.
 - **Spending currency:** neighborhood NPC shops (each district stocks different
   items) and skins.
+- **Shops deal only in Commons.** They never buy or sell Key cards, and never buy skins.
+  A shop can limit how many of an item one player buys per day.
 - **Real money:** buys **cosmetics only**, through Apple in-app purchase. It never
   buys anything that affects winning.
 

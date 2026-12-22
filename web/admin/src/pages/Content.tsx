@@ -249,3 +249,53 @@ export function WorldPage({ season }: { season: Season }) {
     </>
   );
 }
+
+export function EventsPage({ season }: { season: Season }) {
+  // A window starting tomorrow, for the "New" form.
+  const [day] = useState(() => Date.now() + 86_400_000);
+  const at = (ms: number) => new Date(ms).toISOString().slice(0, 16) + ':00Z';
+  return (
+    <>
+      <h2>Events and shops · {season.name}</h2>
+      <ContentSection
+        season={season}
+        kind="event"
+        title="Events"
+        help="Set a challenge's eventId to make it exist only while the event is live. To postpone, edit the window, or set status to postponed until you know the new date; cancelled closes it for good. For the next occurrence, give the same event its new window. Times need an offset, like 2027-01-01T18:00:00-06:00. spawnBonus adds up to 5 monsters per cell from spawnPool, and partyMaxSize allows bigger parties inside the area."
+        columns={[
+          { label: 'Phase', value: (r) => show(r.phase) },
+          { label: 'Starts', value: (r) => new Date(show(r.startsAt)).toLocaleString() },
+          { label: 'Ends', value: (r) => new Date(show(r.endsAt)).toLocaleString() },
+          { label: 'Challenges', value: (r) => show(r.challengeCount) },
+        ]}
+        template={{
+          name: 'Test Event',
+          geometry: { type: 'Polygon', coordinates: [PLACEHOLDER_RING] },
+          startsAt: at(day),
+          endsAt: at(day + 4 * 3_600_000),
+          status: 'scheduled',
+          spawnPool: [],
+          spawnBonus: 0,
+          partyMaxSize: null,
+        }}
+      />
+      <ContentSection
+        season={season}
+        kind="shop"
+        title="Shops"
+        help="Each shop covers a district. price is what players pay, buyback what they are paid; leave one null to only sell or only buy. Commons only. No shop may buy a card for more than any shop sells it."
+        columns={[
+          { label: 'Open', value: (r) => (r.open ? 'yes' : 'no') },
+          { label: 'Items', value: (r) => show((r.items as unknown[]).length) },
+        ]}
+        template={{
+          name: 'Test Shop',
+          greeting: 'Placeholder greeting.',
+          geometry: { type: 'Polygon', coordinates: [PLACEHOLDER_RING] },
+          open: true,
+          items: [{ cardId: '', price: 10, buyback: 4, dailyLimit: null }],
+        }}
+      />
+    </>
+  );
+}

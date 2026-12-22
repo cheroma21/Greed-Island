@@ -190,7 +190,7 @@ export interface Report {
   resolvedAt: string | null;
 }
 
-export type ContentKind = 'loot' | 'monster' | 'habitat' | 'exclusion' | 'lair';
+export type ContentKind = 'loot' | 'monster' | 'habitat' | 'exclusion' | 'lair' | 'event' | 'shop';
 
 type Fetch = typeof fetch;
 
@@ -321,6 +321,10 @@ export class AdminApi {
           .monsters;
       case 'lair':
         return (await this.rpc<{ lairs: ContentRow[] }>('admin_lair_list', { seasonId })).lairs;
+      case 'event':
+        return (await this.rpc<{ events: ContentRow[] }>('admin_event_list', { seasonId })).events;
+      case 'shop':
+        return (await this.rpc<{ shops: ContentRow[] }>('admin_shop_list', { seasonId })).shops;
       case 'habitat':
       case 'exclusion': {
         const r = await this.rpc<{ habitats: ContentRow[]; exclusions: ContentRow[] }>(
@@ -341,6 +345,9 @@ export class AdminApi {
         return this.rpc('admin_monster_upsert', input);
       case 'lair':
         return this.rpc('admin_lair_upsert', input);
+      case 'event':
+      case 'shop':
+        return this.rpc(`admin_${kind}_upsert`, input);
       case 'habitat':
       case 'exclusion':
         return this.rpc('admin_area_upsert', { ...input, kind });
@@ -355,6 +362,9 @@ export class AdminApi {
         return this.rpc('admin_monster_delete', { id });
       case 'lair':
         return this.rpc('admin_lair_delete', { id });
+      case 'event':
+      case 'shop':
+        return this.rpc(`admin_${kind}_delete`, { id });
       case 'habitat':
       case 'exclusion':
         return this.rpc('admin_area_delete', { id, kind });
@@ -365,7 +375,15 @@ export class AdminApi {
 /** The editable part of a content row: what the upsert RPC accepts. */
 export function editableFields(row: ContentRow): Record<string, unknown> {
   // Server-derived fields are dropped; the rest round-trips into the upsert.
-  const { seasonId: _s, kind: _k, monsterName: _m, rewardCardName: _r, ...rest } = row;
+  const {
+    seasonId: _s,
+    kind: _k,
+    monsterName: _m,
+    rewardCardName: _r,
+    phase: _p,
+    challengeCount: _c,
+    ...rest
+  } = row;
   return rest;
 }
 
@@ -416,6 +434,7 @@ export function editableChallenge(c: Challenge): Record<string, unknown> {
     cardNumber: _n,
     cardName: _cn,
     cardTier: _t,
+    eventName: _e,
     bundleName: _b,
     completions: _c,
     grader,

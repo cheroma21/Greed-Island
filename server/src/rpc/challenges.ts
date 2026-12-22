@@ -36,6 +36,7 @@ interface ChallengeRow {
   title: string;
   intro: string;
   status: ChallengeStatus;
+  eventOpen: boolean;
   delivery: 'web' | 'native';
   cardId: string | null;
   tier: string | null;
@@ -71,10 +72,12 @@ const CHALLENGE_COLUMNS = `
   c.group_min, c.group_max, ST_Y(c.point::geometry) AS lat, ST_X(c.point::geometry) AS lng,
   c.time_limit_minutes, c.max_attempts, c.retry_minutes, c.grader::text AS grader,
   (SELECT count(*)::int FROM game.challenge_steps x WHERE x.challenge_id = c.id) AS steps,
-  c.xp, c.currency_min, c.currency_max, c.loot_table_id::text AS loot_table_id
+  c.xp, c.currency_min, c.currency_max, c.loot_table_id::text AS loot_table_id,
+  (c.event_id IS NULL OR game.event_live(e)) AS event_open
   FROM game.challenges c
   LEFT JOIN game.card_defs d ON d.id = c.card_def_id
-  LEFT JOIN game.supply s ON s.card_def_id = c.card_def_id`;
+  LEFT JOIN game.supply s ON s.card_def_id = c.card_def_id
+  LEFT JOIN game.events e ON e.id = c.event_id`;
 
 function toChallenge(r: nkruntime.SqlQueryResult[number]): ChallengeRow {
   return {
@@ -82,6 +85,7 @@ function toChallenge(r: nkruntime.SqlQueryResult[number]): ChallengeRow {
     title: String(r.title),
     intro: String(r.intro),
     status: String(r.status) as ChallengeStatus,
+    eventOpen: r.event_open === true,
     delivery: r.delivery === 'native' ? 'native' : 'web',
     cardId: r.card_id === null ? null : String(r.card_id),
     tier: r.tier === null ? null : String(r.tier),
@@ -181,7 +185,9 @@ export function rpcChallengesHere(
     const rows = nk
       .sqlQuery(
         `SELECT ${CHALLENGE_COLUMNS}
-         WHERE c.season_id = $1 AND c.status = 'live' AND ST_DWithin(c.point, ${POINT}, c.radius_m)
+         WHERE c.season_id = $1 AND c.status = 'live'
+           AND (c.event_id IS NULL OR game.event_live(e))
+           AND ST_DWithin(c.point, ${POINT}, c.radius_m)
          ORDER BY distance_m LIMIT 10`,
         [seasonId, here.lng, here.lat],
       )

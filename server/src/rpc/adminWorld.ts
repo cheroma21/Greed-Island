@@ -10,14 +10,14 @@ import { audit, requireAdmin, requireAdminOrServer } from './admin';
 import { closeExpiredBattles } from './battleStore';
 import { withDb } from './db';
 
-function json(v: unknown): unknown {
+export function json(v: unknown): unknown {
   return v === null || v === undefined ? null : JSON.parse(String(v));
 }
 
 /** Throws unless every id names a row of `table` in the season. */
-function requireInSeason(
+export function requireInSeason(
   nk: nkruntime.Nakama,
-  table: 'card_defs' | 'monster_defs' | 'loot_tables',
+  table: 'card_defs' | 'monster_defs' | 'loot_tables' | 'events',
   seasonId: string,
   ids: string[],
   what: string,
@@ -43,7 +43,7 @@ function seasonOf(nk: nkruntime.Nakama, table: string, id: string, what: string)
 }
 
 /** For an upsert: the season of the row being updated, or the seasonId given for a new one. */
-function targetSeason(
+export function targetSeason(
   nk: nkruntime.Nakama,
   input: Record<string, unknown>,
   table: string,
@@ -56,7 +56,7 @@ function targetSeason(
   return { id: null, seasonId: parseUuid(input.seasonId, 'seasonId') };
 }
 
-function deleteRow(
+export function deleteRow(
   ctx: nkruntime.Context,
   logger: nkruntime.Logger,
   nk: nkruntime.Nakama,

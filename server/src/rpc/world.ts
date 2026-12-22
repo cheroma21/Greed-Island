@@ -101,6 +101,21 @@ export function loadSpawnWorld(
         [seasonId, center.lng, center.lat, reach],
       )
       .map((r) => ({ polygons: polygonsFromGeoJson(JSON.parse(String(r.geo))) }));
+    const events = nk
+      .sqlQuery(
+        `SELECT e.id::text AS id, ST_AsGeoJSON(e.area)::text AS geo, e.spawn_pool::text AS pool,
+                e.spawn_bonus
+         FROM game.events e WHERE e.season_id = $1 AND e.spawn_bonus > 0 AND game.event_live(e)
+           AND ST_DWithin(e.area, ${point}, $4)
+         ORDER BY e.id`,
+        [seasonId, center.lng, center.lat, reach],
+      )
+      .map((r) => ({
+        id: String(r.id),
+        polygons: polygonsFromGeoJson(JSON.parse(String(r.geo))),
+        pool: parsePool(String(r.pool)),
+        bonus: Number(r.spawn_bonus),
+      }));
     const hour = Number(
       nk.sqlQuery(`SELECT extract(hour FROM now() AT TIME ZONE 'America/Chicago')::int AS h`)[0]?.h,
     );
@@ -109,6 +124,7 @@ export function loadSpawnWorld(
       defaultPool,
       habitats,
       exclusions,
+      events,
       timeOfDay: timeOfDayForHour(hour),
       perCellMin: settings.spawnsPerCellMin,
       perCellMax: settings.spawnsPerCellMax,

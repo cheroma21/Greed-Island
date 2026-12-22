@@ -5,6 +5,7 @@ import { useAction, useApi, useLoad } from '../hooks';
 // Obviously fake placeholder content: real challenges are entered in the console only.
 const TEMPLATE = {
   cardId: null,
+  eventId: null,
   title: 'Test Challenge',
   intro: 'Placeholder intro text.',
   delivery: 'web',
@@ -177,6 +178,7 @@ function ChallengesSection({ season }: { season: Season }) {
             <th>Delivery</th>
             <th>Grader</th>
             <th>Steps</th>
+            <th>Event</th>
             <th>Status</th>
             <th>Done</th>
             <th />
@@ -190,6 +192,7 @@ function ChallengesSection({ season }: { season: Season }) {
               <td>{c.delivery === 'web' ? (c.bundleName ?? 'no bundle') : c.nativeModule}</td>
               <td>{graderLabel(c)}</td>
               <td>{c.steps.length}</td>
+              <td>{typeof c.eventName === 'string' ? c.eventName : ''}</td>
               <td>{c.status}</td>
               <td>{c.completions}</td>
               <td>

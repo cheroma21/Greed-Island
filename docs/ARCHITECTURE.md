@@ -118,13 +118,13 @@ tables below are custom, created by migrations and accessed from modules with
 | `card_defs` | id, season_id, number (1–100, or null for Commons), tier (mythic/legendary/epic/rare/common), kind (key/spell/weapon/gear/consumable/currency/skin/trade/remote_party), name, art_ref, battle_effect (jsonb), cap (null = unlimited), deck_slot_cost |
 | `challenges` | id, season_id, card_def_id, title, delivery (web/native), bundle_ref, bundle_key_id, native_module_id, group_min, group_max, daylight_only, event_id (nullable), verification (jsonb: geofence, anchors), grader (jsonb: answer hashes / rules), status |
 | `challenge_steps` | challenge_id, ordinal, geofence (geography), step config. Used for multi-location chains |
-| `events` | id, season_id, name, geofence, starts_at, ends_at, status (scheduled/live/postponed/done) |
+| `events` | id, season_id, name, area, starts_at, ends_at, status (scheduled/postponed/cancelled), spawn_pool, spawn_bonus, party_max_size. Live is computed from the window |
 | `quiz_questions` | id, season_id, challenge_id (null for Q100), ordinal, prompt, choices (jsonb), correct_index. **Encrypted at rest** (app-level envelope encryption) |
 | `monster_defs`, `loot_tables` | stats, abilities, tier, loot table refs, weighted entries |
 | `habitats`, `lairs` | polygon/point geography, monster pool, respawn rules, time/weather/event modifiers |
 | `exclusion_zones` | geography polygons (roads, water, private, safe zones), with a flag for whether each blocks spawns, PvP or both |
 | `npcs` | id, location point, radius, persona prompt, knowledge_sheet (jsonb, secret), daily_turn_limit |
-| `shops` | id, district polygon, inventory (jsonb) |
+| `shops`, `shop_items`, `shop_trades` | district polygon, greeting, open; price, buyback and daily limit per Common; and a log of every trade with its price |
 | `partners` | id, kind (nonprofit/retail), name, location, totp_secret, capacity rules |
 
 | `monster_defs` | id, season_id, name, rank (normal/elite/boss), level, stats, abilities, loot_table_id, xp, currency range, roams, roam_weight, allows_flee, art_ref |
@@ -361,8 +361,8 @@ Currency can't appear in an offer.
 ### 4.8 `events`
 
 - **Event windows:** Game Masters create them in the admin console (geofence, start,
-  end). A cron job flips them `live` and `done`.
-- **Postponing:** shifts the window. Pending top-ups for that event's cards wait for
+  end). Live is computed from the clock (§4.17).
+- **Postponing:** shifts the window, or marks it postponed until the date is known. Pending top-ups for that event's cards wait for
   the next live window.
 - **Effect on other modules:** while an event is live, its challenges become
   eligible, spawn modifiers apply, and its geofence can be flagged as a 10-person
@@ -500,7 +500,7 @@ ledger or an `admin_audit` table.
 - **Spawns:** roaming spawns are generated from `hash(season, cell, bucket)` with
   density, bucket length and visibility from the season settings. Inside a habitat the
   habitat's pool is used; spawns inside exclusion zones are dropped. Day/night uses
-  America/Chicago local time. Weather and events modifiers are not built yet.
+  America/Chicago local time. Event modifiers are in §4.17; weather is not built yet.
   `spawns_nearby` returns only what is within `spawnVisibleMeters` of the verified
   location; a beaten spawn disappears for that player.
 - **Randomness:** each battle has a secret seed from `nk.secureRandomBytes`; loot is
@@ -701,6 +701,34 @@ ledger or an `admin_audit` table.
   Every action requires connectivity.
 - **Push:** APNs, through Nakama notifications plus an APNs sender, for the finale
   countdown, trade and party invites, event starts and monthly top-ups.
+
+### 4.17 Phase 6 implementation notes
+
+The server and the web apps come first; the iOS screens for Phase 6 aren't built yet.
+
+- **Events:** whether an event is live is computed from its window (`game.event_live`),
+  never stored, so nothing has to flip it on time. `postponed` and `cancelled` override
+  the window. The next occurrence is the same row with a new window, which keeps its
+  challenges linked.
+- **What a live event changes:**
+  - Challenges with its `event_id` exist only while it is live. They are missing from
+    `challenges_here`, not shown as locked. A session already started may finish.
+  - `spawn_bonus` extra monsters per cell from `spawn_pool`, inside its area. They have
+    their own random stream and ids, so an event never moves the usual spawns.
+  - `party_max_size` raises the party limit for a leader standing inside the area.
+- **Event cards and top-ups** need no special case: copies are added monthly as usual,
+  but can only be claimed while the challenge exists.
+- **What players see:** `spawns_nearby` names the live events the player is standing in.
+  Upcoming events are never announced by the server.
+- **Shops:** `shops_here` and `shop_trade` (attested) use the verified location against
+  the shop's district polygon. `game.shop_trade` moves the card and the currency in one
+  transaction, writes the ledger row, and records the currency side in `shop_trades`.
+  - Commons only. Bought cards arrive in the Binder and sold cards leave it, so shops
+    never touch a frozen Deck or an open trade.
+  - The player sends the price they saw; a different price is a conflict, not a surprise.
+  - Skins can't be sold to a shop: real money must never turn into currency.
+  - No shop may buy a card for more than any shop of the season sells it.
+- **Weather modifiers** for spawns are still not built.
 
 ---
 
