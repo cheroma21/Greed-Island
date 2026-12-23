@@ -145,6 +145,14 @@ remote players to one battle).
 
 ## 9. Map and monsters
 
+- **Moving around the map means physically moving around the city.** The player's
+  position always comes from the phone's GPS. There is no tap-to-walk, joystick, fast
+  travel or teleport, and no card or item may add one.
+  - Turning, tilting and zooming the camera are fine. They never change where the
+    player is.
+  - The features that work from anywhere are the remote party card (section 7) and the
+    finale (section 14). Neither moves the player on the map.
+  - The browser simulator's tap-to-walk and travel controls are for testing only.
 - Pokémon Go-style play: an avatar moves across a stylized Baton Rouge map.
 - **Monster types:**
   - **Roamers** spawn near players.
