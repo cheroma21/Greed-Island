@@ -41,6 +41,7 @@ final class AppModel {
     let duel: DuelModel
     let shops: ShopsModel
     let npcs: NpcsModel
+    let finale: FinaleModel
 
     init(config: ServerConfig) {
         let client = NakamaClient(config: config)
@@ -58,6 +59,7 @@ final class AppModel {
         self.duel = DuelModel(client: client, signer: attest)
         self.shops = ShopsModel(client: client, signer: attest)
         self.npcs = NpcsModel(client: client, signer: attest)
+        self.finale = FinaleModel(client: client, signer: attest)
     }
 
     /// Chooses the next screen from the server's view of the account.
@@ -138,6 +140,7 @@ final class AppModel {
         duel.reset()
         shops.reset()
         npcs.reset()
+        finale.reset()
         await client.signOut()
         await attestService.forgetKey()
         phase = .signedOut

@@ -16,6 +16,10 @@ struct GameMapView: View {
     @State private var showingTrade = false
     @State private var showingShops = false
     @State private var talkingTo: Npc?
+    @State private var finaleScreen = FinaleScreen.closed
+
+    /// `changing` covers the moment screens take to close, so nothing else opens then.
+    enum FinaleScreen { case closed, changing, open }
 
     /// A monster or lair the player tapped, waiting for "Fight".
     enum Selection: Identifiable, Equatable {
@@ -91,6 +95,7 @@ struct GameMapView: View {
                 } else if location.authorization == .denied || location.authorization == .restricted {
                     Banner(text: "Location is off. Turn it on in Settings to play.", systemImage: "location.slash")
                 }
+                FinalePill(model: model.finale) { openFinale() }.padding(.leading).padding(.top, 8)
                 LiveEventPills(events: model.spawns.world?.events ?? [])
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -106,6 +111,13 @@ struct GameMapView: View {
             .padding()
         }
         .modifier(PlacesLayer(model: model, showingShops: $showingShops, talkingTo: $talkingTo))
+        .modifier(FinaleLayer(
+            model: model,
+            screen: finaleScreen,
+            busy: showingBattle || showingTrade || showingChallenge,
+            open: { openFinale(byItself: true) },
+            close: { closeFinale() }
+        ))
         .overlay(alignment: .topTrailing) {
             Button { showingPeople = true } label: {
                 Image(systemName: social.ghost ? "eye.slash.circle.fill" : "person.2.circle.fill")
@@ -151,10 +163,11 @@ struct GameMapView: View {
                 model.trade.reset()
                 model.trade.startWatching()
             }
+            .safeAreaInset(edge: .top, spacing: 0) { FinaleJoinBar(model: model.finale) { openFinale() } }
         }
         .onChange(of: model.trade.isOpen) { _, open in
             // Someone opened a trade with you: show it.
-            if open && !showingTrade {
+            if open && !showingTrade && finaleScreen == .closed {
                 closePlaces()
                 showingTrade = true
             }
@@ -172,7 +185,7 @@ struct GameMapView: View {
             .presentationDetents(partySize > 1 || model.duel.remote.canBringFriends ? [.medium] : [.height(220)])
         }
         .sheet(item: Binding(
-            get: { showingBattle || showingTrade ? nil : model.duel.challenge },
+            get: { showingBattle || showingTrade || finaleScreen != .closed ? nil : model.duel.challenge },
             set: { _ in }
         )) { challenge in
             DuelView(
@@ -202,6 +215,7 @@ struct GameMapView: View {
                     await model.inventory.load()
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { FinaleJoinBar(model: model.finale, inFight: true) { openFinale() } }
         }
         .overlay(alignment: .bottom) {
             ChallengeButton(
@@ -232,6 +246,7 @@ struct GameMapView: View {
                     await model.inventory.load()
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { FinaleJoinBar(model: model.finale) { openFinale() } }
         }
         .overlay(alignment: .bottomTrailing) {
             Menu {
@@ -250,12 +265,15 @@ struct GameMapView: View {
             model.challenges.start()
             model.shops.start()
             model.npcs.start()
+            model.finale.start()
             social.start()
             model.trade.startWatching()
             // Opens a battle this player was pulled into: an accepted challenge, the
             // party leader's fight, or a friend's fight joined remotely.
             model.duel.startWatching {
-                if !showingBattle && !showingChallenge, await model.battle.resume() {
+                if !showingBattle && !showingChallenge && finaleScreen == .closed, await model.battle.resume() {
+                    // The event may have opened while the server was answering.
+                    guard finaleScreen == .closed else { return }
                     if closePlaces() {
                         // Let the shop or chat finish closing before the battle opens.
                         try? await Task.sleep(for: .milliseconds(400))
@@ -265,6 +283,7 @@ struct GameMapView: View {
             }
         }
         .onDisappear {
+            // The finale keeps running: its own screen covers this one. Signing out stops it.
             model.shops.stop()
             model.npcs.stop()
             model.spawns.stop()
@@ -276,9 +295,59 @@ struct GameMapView: View {
         .task {
             // Reopen a battle left running when the app was closed.
             if await model.battle.resume() {
-                showingBattle = true
+                if finaleScreen == .closed { showingBattle = true }
             } else if await model.challenge.resume() {
-                showingChallenge = true
+                if finaleScreen == .closed { showingChallenge = true }
+            }
+        }
+    }
+
+    /// Closes whatever is open, then shows the event. Battles, trades and challenges stay
+    /// open on the server and can be picked up again after.
+    /// `byItself`: not from a tap. A battle may have closed only just now, and a screen opened
+    /// over one that is still closing can be lost.
+    private func openFinale(byItself: Bool = false) {
+        guard finaleScreen == .closed else { return }
+        let wasOpen = closePlaces() || byItself || showingCards || showingPeople || showingChallengeList || selected != nil
+            || showingBattle || showingTrade || showingChallenge || model.duel.challenge != nil
+        finaleScreen = .changing
+        showingCards = false
+        showingPeople = false
+        showingChallengeList = false
+        selected = nil
+        if showingBattle {
+            showingBattle = false
+            model.battle.reset()
+        }
+        if showingTrade {
+            showingTrade = false
+            model.trade.reset()
+            model.trade.startWatching()
+        }
+        if showingChallenge {
+            showingChallenge = false
+            if model.challenge.finalResult != nil { model.challenge.reset() }
+        }
+        Task {
+            if wasOpen { try? await Task.sleep(for: .milliseconds(600)) }
+            finaleScreen = .open
+        }
+    }
+
+    /// Goes back to the map, or to the battle or trade that was left for the event.
+    private func closeFinale() {
+        finaleScreen = .changing
+        Task {
+            // Let the event screen finish closing before anything else opens.
+            try? await Task.sleep(for: .milliseconds(600))
+            finaleScreen = .closed
+            await model.inventory.load()
+            let inBattle = await model.battle.resume()
+            // The player may have gone back in, or on to something else, meanwhile.
+            guard finaleScreen == .closed, !showingBattle, !showingTrade, !showingChallenge else { return }
+            if inBattle || model.trade.isOpen {
+                closePlaces()
+                if inBattle { showingBattle = true } else { showingTrade = true }
             }
         }
     }
@@ -321,6 +390,39 @@ private struct PlacesLayer: ViewModifier {
             }
             .sheet(item: $talkingTo) { npc in
                 NpcChatView(model: model.npcs, tapped: npc) { Task { await model.inventory.load() } }
+            }
+    }
+}
+
+/// The event screen. Opens by itself when the event starts, unless the player is in the
+/// middle of something that could cost them.
+private struct FinaleLayer: ViewModifier {
+    let model: AppModel
+    let screen: GameMapView.FinaleScreen
+    /// In a battle, trade or challenge.
+    let busy: Bool
+    let open: () -> Void
+    let close: () -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+    /// The start it last opened for, so leaving doesn't bring it straight back.
+    @State private var openedFor: Date?
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(isPresented: Binding(
+                get: { screen == .open },
+                set: { if !$0, screen == .open { close() } }
+            )) {
+                FinaleView(model: model.finale) { close() }
+            }
+            .onChange(of: model.finale.isLive && !busy, initial: true) { _, ready in
+                guard ready, let start = model.finale.status?.startsAt, openedFor != start else { return }
+                openedFor = start
+                open()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { model.finale.start() }
             }
     }
 }

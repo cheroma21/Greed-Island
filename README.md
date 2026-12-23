@@ -135,7 +135,8 @@ real service by configuration only:
 
 - **The iOS app hasn't run on a real phone.** CI builds it and runs its unit tests in the
   Simulator. Bluetooth, App Attest and the screens themselves still need trying by hand.
-- **The finale has no app screens yet**, and its announcement only reaches players who have
-  the app open: push needs an Apple Developer account and an APNs sender.
+- **The finale's announcement only reaches players who open the app.** Push needs an Apple
+  Developer account and an APNs sender. Until then, players who have opened the app can set
+  a reminder on their phone.
 - **AI characters haven't been tried with a real model.** Tests use canned replies and a
   fake API response. Needs an API key and an `NPC_MODELS` choice.

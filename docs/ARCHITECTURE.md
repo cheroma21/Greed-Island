@@ -416,6 +416,18 @@ Which question is open follows from `starts_at` alone (30 s per question, then a
 - **Prize claim:** a Game Master records that ID and tax forms were checked, then marks it
   paid (final) or void (with a reason). The documents themselves are never stored here.
   The console shows the top scores with anti-cheat signals and reports.
+- **iOS** (`Features/Finale/`, `Core/Finale/`):
+  - The app asks `finale_get` every minute, and right after each start, question and
+    scoring moment. Time left follows `serverTime`, not the phone's clock.
+  - The map shows a countdown; tapping it opens the event screen. That screen opens by
+    itself at the start, but never over a battle, trade or challenge, which only get a
+    "Join now" bar: closing a fight could cost cards.
+  - The first tap on a choice is the answer. It is sent again until the server confirms it
+    or the question closes. The screen shows "Answer received", never right or wrong.
+  - Players see their own result once from the map, if they took part.
+  - "Remind me" sets reminders on the phone itself (10 minutes before, and at the start),
+    which need no APNs. They follow the start if it moves, but only once the app has been
+    opened and has seen the new time.
 
 ### 4.10 `shop` + IAP
 
