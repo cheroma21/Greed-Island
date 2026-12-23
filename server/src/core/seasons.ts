@@ -3,11 +3,11 @@ import { Codes, rpcError } from './errors';
 export const SEASON_STATUSES = ['draft', 'live', 'post_win', 'archived'] as const;
 export type SeasonStatus = (typeof SEASON_STATUSES)[number];
 
-// A season goes live once, keeps running after a winner (post_win), and is archived
-// when the owner resets. There is no way back to an earlier status.
+// What a Game Master may do. Only winning the finale makes a live season post_win (the
+// database does that); a running season is archived when the owner resets. There is no way back to an earlier status.
 const TRANSITIONS: Record<SeasonStatus, readonly SeasonStatus[]> = {
   draft: ['live', 'archived'],
-  live: ['post_win', 'archived'],
+  live: ['archived'],
   post_win: ['archived'],
   archived: [],
 };

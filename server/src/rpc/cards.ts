@@ -1,6 +1,5 @@
 // Ownership changes shared by every caller (admin grants now; challenges, battles and
 // loot later). Each is a single call to a ledger function, so it is atomic.
-import { FINALE_TRIGGER_COUNT } from '../core/cards';
 import { withDb } from './db';
 
 export interface GrantRef {
@@ -30,24 +29,11 @@ export function grantKeyCard(
       [userId, cardDefId, ref.via, ref.refType, ref.refId, ref.actor],
     )[0];
   });
-  const result: KeyGrantResult = {
+  return {
     instanceId: String(row?.instance_id),
     available: Number(row?.available),
     distinctOwned: Number(row?.distinct_owned),
   };
-  noteKeyCardCount(logger, result.distinctOwned);
-  return result;
-}
-
-/** Called after any Key card grant with the player's distinct Key card count. */
-export function noteKeyCardCount(logger: nkruntime.Logger, distinctOwned: number): void {
-  if (distinctOwned === FINALE_TRIGGER_COUNT) {
-    // The finale module (Phase 7) hooks in here.
-    logger.warn(
-      'player reached %d distinct Key cards: finale trigger pending',
-      FINALE_TRIGGER_COUNT,
-    );
-  }
 }
 
 export function grantStack(

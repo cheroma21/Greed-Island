@@ -24,7 +24,6 @@ import { SOLO, takesParty, type GroupFacts } from '../core/parties';
 import type { SeasonSettings } from '../core/settings';
 import { isDaylight } from '../core/sun';
 import { readAttestedRequest } from './attest';
-import { noteKeyCardCount } from './cards';
 import { requireVerifiedAccount } from './context';
 import { currentSeasonId, withDb } from './db';
 import { membersWithLeader, partyOf, type Party } from './parties';
@@ -575,10 +574,8 @@ export function rpcChallengeSubmit(
     const final = JSON.parse(String(committed?.r)) as typeof rewards & {
       cardId: string | null;
       keyGranted: string | null;
-      distinctOwned: number | null;
       assistsRewarded: string[];
     };
-    if (final.distinctOwned !== null) noteKeyCardCount(logger, final.distinctOwned);
     return {
       outcome: 'passed',
       attemptsLeft: c.maxAttempts - s.attempts,

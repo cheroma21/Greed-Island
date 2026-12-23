@@ -22,8 +22,6 @@ export type Zone = 'binder' | 'deck';
 
 /** Key card #100 goes only to the finale winner. */
 export const FINALE_CARD_NUMBER = 100;
-/** Owning this many distinct Key cards (#1-99) triggers the finale. */
-export const FINALE_TRIGGER_COUNT = 99;
 export const MAX_DECK_SLOT_COST = 10;
 
 /** Key cards #1-10 are Mythic, #11-20 Legendary, #21-50 Epic and #51-100 Rare. */

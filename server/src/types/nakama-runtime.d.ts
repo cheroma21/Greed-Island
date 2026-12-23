@@ -58,6 +58,13 @@ declare namespace nkruntime {
       username?: string,
       create?: boolean,
     ): AuthResult;
+    /** Sends an in-app notification to every user. `code` must be positive. */
+    notificationSendAll(
+      subject: string,
+      content: { [key: string]: unknown },
+      code: number,
+      persistent?: boolean,
+    ): void;
     /** Deletes a user and everything Nakama stores for it. */
     accountDeleteId(userId: string, recorded?: boolean): void;
     sqlQuery(query: string, parameters?: unknown[]): SqlQueryResult;

@@ -78,6 +78,14 @@ const LEDGER_ERRORS: Record<string, { code: Code; message: string }> = {
     code: Codes.FAILED_PRECONDITION,
     message: 'you need a remote party card in your Deck',
   },
+  finale_pending: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'a finale is scheduled for this season: it can\u2019t end before then',
+  },
+  quiz_locked: {
+    code: Codes.FAILED_PRECONDITION,
+    message: 'the finale is about to start or running: questions are locked',
+  },
   npc_not_found: { code: Codes.NOT_FOUND, message: 'nobody here can hear you' },
   npc_busy: { code: Codes.FAILED_PRECONDITION, message: 'wait for an answer first' },
   npc_turns_used: {

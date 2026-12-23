@@ -9,7 +9,6 @@ import type { SeasonSettings } from '../core/settings';
 import { EMPTY_OFFER, isEmptyOffer, parseOffer, storedOffer, type Offer } from '../core/trade';
 import { iso } from './admin';
 import { readAttestedRequest } from './attest';
-import { noteKeyCardCount } from './cards';
 import { requireVerifiedAccount } from './context';
 import { currentSeasonId, withDb } from './db';
 import { blockedEither, isGhost, requireTogether, togetherProblem } from './presence';
@@ -351,13 +350,11 @@ export function rpcTradeConfirm(
     if (now.aConfirmed && now.bConfirmed) {
       requireTogether(nk, now.aUser, now.bUser, settings);
       try {
-        const r = nk.sqlQuery(
-          'SELECT game.execute_trade($1, $2, make_interval(hours => $3))::text AS r',
-          [now.id, now.version, settings.tradeLockHours],
-        )[0];
-        const counts = JSON.parse(String(r?.r)) as { aDistinct: number; bDistinct: number };
-        noteKeyCardCount(logger, counts.aDistinct);
-        noteKeyCardCount(logger, counts.bDistinct);
+        nk.sqlQuery('SELECT game.execute_trade($1, $2, make_interval(hours => $3))::text AS r', [
+          now.id,
+          now.version,
+          settings.tradeLockHours,
+        ]);
         logger.info('trade %s completed', now.id);
       } catch (err) {
         // Both confirmed at once: the other request already made the swap.

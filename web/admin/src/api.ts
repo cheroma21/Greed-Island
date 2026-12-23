@@ -205,6 +205,57 @@ export interface Partner {
   challengeCount: number;
 }
 
+export interface QuizQuestion {
+  prompt: string;
+  choices: string[];
+  correctIndex: number;
+}
+
+/** One of the 100 quiz slots, with the Key card and challenge it is about. */
+export interface QuizSlot {
+  ordinal: number;
+  cardName: string | null;
+  challengeTitle: string | null;
+  question: QuizQuestion | null;
+}
+
+export interface PrizeClaim {
+  userId: string;
+  username: string | null;
+  status: 'pending' | 'paid' | 'void';
+  idVerified: boolean;
+  taxForms: boolean;
+  note: string;
+  updatedAt: string;
+}
+
+export interface FinaleStatus {
+  readiness: { missingQuestions: number[]; prizeCard: boolean; closestPlayer: number };
+  finale: {
+    id: string;
+    state: 'scheduled' | 'armed' | 'finished';
+    delays: number;
+    questionCount: number | null;
+    triggeredBy: { userId: string; username: string | null };
+    triggeredAt: string;
+    startsAt: string;
+    announcedAt: string | null;
+    finishedAt: string | null;
+  } | null;
+  claim: PrizeClaim | null;
+  standings: {
+    userId: string;
+    username: string | null;
+    score: number;
+    totalMs: number;
+    excluded: boolean;
+    rank: number | null;
+    signals: string | null;
+    reports: number;
+  }[];
+  exclusions: { userId: string; username: string | null; reason: string }[];
+}
+
 export interface NpcInput {
   name: string;
   greeting: string;
@@ -374,6 +425,18 @@ export class AdminApi {
   removePartnerLogin = (id: string) =>
     this.rpc<unknown>('admin_partner_login', { id, email: null });
 
+  quiz = (seasonId: string) =>
+    this.rpc<{ questions: QuizSlot[] }>('admin_quiz_list', { seasonId }).then((r) => r.questions);
+  saveQuestion = (seasonId: string, ordinal: number, question: QuizQuestion | null) =>
+    this.rpc<unknown>('admin_quiz_set', { seasonId, ordinal, ...(question ?? { prompt: null }) });
+  finale = (seasonId: string) => this.rpc<FinaleStatus>('admin_finale_get', { seasonId });
+  saveClaim = (
+    finaleId: string,
+    claim: Pick<PrizeClaim, 'status' | 'idVerified' | 'taxForms' | 'note'>,
+  ) => this.rpc<unknown>('admin_claim_set', { finaleId, ...claim });
+  setExclusion = (userId: string, reason: string | null) =>
+    this.rpc<unknown>('admin_exclusion_set', { userId, reason });
+
   reports = (status: Report['status']) =>
     this.rpc<{ reports: Report[] }>('admin_report_list', { status }).then((r) => r.reports);
   resolveReport = (id: string, resolution: string) =>
@@ -532,7 +595,6 @@ export function nextStatuses(status: Season['status']): Season['status'][] {
     case 'draft':
       return ['live', 'archived'];
     case 'live':
-      return ['post_win', 'archived'];
     case 'post_win':
       return ['archived'];
     case 'archived':

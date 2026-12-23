@@ -12,6 +12,8 @@ cat > /etc/crontabs/root <<CRON
 15 6 * * * /scheduler/call.sh admin_topup
 # Close battles left idle (cards already spent stay spent).
 */5 * * * * /scheduler/call.sh admin_battle_expire
+# Announce, arm and score the finale. Does nothing until one is scheduled.
+* * * * * /scheduler/call.sh admin_finale_tick
 CRON
 
 # Run once at start so a missed month is caught up after downtime.

@@ -65,11 +65,11 @@ describe('withDb', () => {
 });
 
 describe('grantKeyCard', () => {
-  function grant(distinctOwned: number, logs: LogEntry[]) {
+  function grant(distinctOwned: number) {
     const nk = fakeNakama({
       sqlQuery: () => [{ instance_id: 'i-1', available: 4, distinct_owned: distinctOwned }],
     });
-    return grantKeyCard(nk, fakeLogger(logs), 'u-1', 'c-1', {
+    return grantKeyCard(nk, fakeLogger(), 'u-1', 'c-1', {
       via: 'admin',
       refType: 'admin',
       refId: null,
@@ -78,12 +78,6 @@ describe('grantKeyCard', () => {
   }
 
   it('returns the new copy and remaining supply', () => {
-    expect(grant(3, [])).toEqual({ instanceId: 'i-1', available: 4, distinctOwned: 3 });
-  });
-
-  it('flags the 99th distinct Key card for the finale', () => {
-    const logs: LogEntry[] = [];
-    grant(99, logs);
-    expect(logs.some((l) => /finale trigger/.test(l.message))).toBe(true);
+    expect(grant(3)).toEqual({ instanceId: 'i-1', available: 4, distinctOwned: 3 });
   });
 });

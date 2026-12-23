@@ -5,7 +5,6 @@ describe('season transitions', () => {
   it.each([
     ['draft', 'live'],
     ['draft', 'archived'],
-    ['live', 'post_win'],
     ['live', 'archived'],
     ['post_win', 'archived'],
   ] as const)('allows %s -> %s', (from, to) => {
@@ -14,6 +13,7 @@ describe('season transitions', () => {
 
   it.each([
     ['live', 'draft'],
+    ['live', 'post_win'],
     ['post_win', 'live'],
     ['archived', 'live'],
     ['draft', 'post_win'],

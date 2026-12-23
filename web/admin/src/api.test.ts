@@ -81,6 +81,7 @@ describe('AdminApi', () => {
 describe('nextStatuses', () => {
   it('only moves forward', () => {
     expect(nextStatuses('draft')).toEqual(['live', 'archived']);
+    expect(nextStatuses('live')).toEqual(['archived']);
     expect(nextStatuses('post_win')).toEqual(['archived']);
     expect(nextStatuses('archived')).toEqual([]);
   });

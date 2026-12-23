@@ -111,6 +111,14 @@ import {
   rpcAdminNpcTurns,
   rpcAdminNpcUpsert,
 } from './rpc/adminNpcs';
+import {
+  rpcAdminClaimSet,
+  rpcAdminExclusionSet,
+  rpcAdminFinaleGet,
+  rpcAdminQuizList,
+  rpcAdminQuizSet,
+} from './rpc/adminFinale';
+import { rpcAdminFinaleTick, rpcFinaleAnswer, rpcFinaleGet } from './rpc/finale';
 import { rpcNpcsNearby, rpcNpcTalk } from './rpc/npcs';
 import { rpcPartnerHome } from './rpc/partners';
 import { rpcShopsHere, rpcShopTrade } from './rpc/shops';
@@ -224,6 +232,14 @@ function InitModule(
   initializer.registerRpc('admin_npc_delete', rpcAdminNpcDelete);
   initializer.registerRpc('admin_npc_test', rpcAdminNpcTest);
   initializer.registerRpc('admin_npc_turns', rpcAdminNpcTurns);
+  initializer.registerRpc('finale_get', rpcFinaleGet);
+  initializer.registerRpc('finale_answer', rpcFinaleAnswer);
+  initializer.registerRpc('admin_finale_tick', rpcAdminFinaleTick);
+  initializer.registerRpc('admin_finale_get', rpcAdminFinaleGet);
+  initializer.registerRpc('admin_quiz_list', rpcAdminQuizList);
+  initializer.registerRpc('admin_quiz_set', rpcAdminQuizSet);
+  initializer.registerRpc('admin_claim_set', rpcAdminClaimSet);
+  initializer.registerRpc('admin_exclusion_set', rpcAdminExclusionSet);
   initializer.registerRpc('partner_home', rpcPartnerHome);
   initializer.registerRpc('admin_partner_list', rpcAdminPartnerList);
   initializer.registerRpc('admin_partner_upsert', rpcAdminPartnerUpsert);

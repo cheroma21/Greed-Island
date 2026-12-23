@@ -252,7 +252,10 @@ remote players to one battle).
      admin console.
    - Answer choices are shuffled per player.
 6. **Winner:** the highest score takes card #100 and the cash prize. If scores tie,
-   the fastest total answer time wins.
+   the fastest total answer time wins, and an unanswered question counts its full time.
+7. If the quiz can't start on time (the server is down, or questions are missing), it
+   moves to the next evening at 8:00 PM and players are told again.
+8. The owner, and testers who have seen real content, can play but can't win.
 
 ## 15. Legal guardrails (review with a lawyer before launch)
 

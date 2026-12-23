@@ -4,10 +4,12 @@ import { ApiContext, useAction, useApi, useLoad } from './hooks';
 import { CardsPage } from './pages/Cards';
 import { ChallengesPage } from './pages/Challenges';
 import { EventsPage, MonstersPage, WorldPage } from './pages/Content';
+import { FinalePage } from './pages/Finale';
 import { LedgerPage } from './pages/Ledger';
 import { NpcsPage } from './pages/Npcs';
 import { PartnersPage } from './pages/Partners';
 import { PlayersPage } from './pages/Players';
+import { QuizPage } from './pages/Quiz';
 import { ReportsPage } from './pages/Reports';
 import { SeasonsPage } from './pages/Seasons';
 import { SettingsPage } from './pages/Settings';
@@ -21,6 +23,8 @@ const TABS = [
   'events',
   'npcs',
   'partners',
+  'quiz',
+  'finale',
   'settings',
   'players',
   'reports',
@@ -126,6 +130,8 @@ function Console({ onSignOut }: { onSignOut: () => void }) {
         {tab === 'world' && selected && <WorldPage key={selected.id} season={selected} />}
         {tab === 'events' && selected && <EventsPage key={selected.id} season={selected} />}
         {tab === 'npcs' && selected && <NpcsPage key={selected.id} season={selected} />}
+        {tab === 'quiz' && selected && <QuizPage key={selected.id} season={selected} />}
+        {tab === 'finale' && selected && <FinalePage key={selected.id} season={selected} />}
         {tab === 'settings' && selected && <SettingsPage key={selected.id} season={selected} />}
         {tab === 'players' && selected && <PlayersPage key={selected.id} season={selected} />}
         {tab === 'ledger' && selected && <LedgerPage key={selected.id} season={selected} />}

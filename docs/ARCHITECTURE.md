@@ -119,7 +119,7 @@ tables below are custom, created by migrations and accessed from modules with
 | `challenges` | id, season_id, card_def_id, title, delivery (web/native), bundle_ref, bundle_key_id, native_module_id, group_min, group_max, daylight_only, event_id (nullable), verification (jsonb: geofence, anchors), grader (jsonb: answer hashes / rules), status |
 | `challenge_steps` | challenge_id, ordinal, geofence (geography), step config. Used for multi-location chains |
 | `events` | id, season_id, name, area, starts_at, ends_at, status (scheduled/postponed/cancelled), spawn_pool, spawn_bonus, party_max_size. Live is computed from the window |
-| `quiz_questions` | id, season_id, challenge_id (null for Q100), ordinal, prompt, choices (jsonb), correct_index. **Encrypted at rest** (app-level envelope encryption) |
+| `quiz_questions` | season_id, ordinal (1–99 = the Key card of that number, 100 = the special question), sealed: prompt, choices and right answer, **encrypted** by the server with `CONTENT_KEY` |
 | `monster_defs`, `loot_tables` | stats, abilities, tier, loot table refs, weighted entries |
 | `habitats`, `lairs` | polygon/point geography, monster pool, respawn rules, time/weather/event modifiers |
 | `exclusion_zones` | geography polygons (roads, water, private, safe zones), with a flag for whether each blocks spawns, PvP or both |
@@ -157,8 +157,10 @@ tables below are custom, created by migrations and accessed from modules with
 | `location_samples` | user_id, ts, point, accuracy, speed, flags (simulated, accessory). Rolling 30-day retention |
 | `ble_tokens` | token (8 chars, base36), user_id, issued_at, expires_at |
 | `sightings` | observer, observed, seen_at, rssi, distance_m: the latest Bluetooth sighting per ordered pair. A proximity proof is computed from these and the verified locations when needed (§7.2) |
-| `finales` | id, season_id, triggered_by_user, triggered_at, starts_at, state |
-| `finale_answers` | finale_id, user_id, ordinal, choice, server_received_at, latency_ms, correct |
+| `finales` | id, season_id (unique), triggered_by, triggered_at, starts_at, state (scheduled/armed/finished), announced_at, delays, question_count, question_seconds, gap_seconds, finished_at, winner_user_id |
+| `finale_answers` | finale_id, user_id, ordinal, choice, correct, latency_ms, received_at |
+| `prize_claims` | finale_id, user_id, status (pending/paid/void), id_verified, tax_forms, note. Never documents or ID numbers |
+| `prize_exclusions` | user_id, reason, created_by: people who may play the finale but not win it |
 | `iap_transactions` | user_id, original_transaction_id, product_id, state |
 | `anticheat_signals`, `review_queue` | per-user risk signals, and items awaiting Game Master review |
 | `admins`, `admin_audit` | Game Master accounts (email), and every admin edit that isn't a ledger row |
@@ -200,8 +202,8 @@ Attest assertion** (§7.1) and a fresh location sample where location matters.
   no cron). For each capped card with `available = 0`, it adds `topups += 5`, writes a
   ledger row and reopens the challenge. It runs at most once per season per calendar
   month (America/Chicago), so the scheduler can call it daily.
-- **99th-card check:** after every Key card grant, if the user now owns 99 distinct
-  Key card numbers (#001–#099), it calls `finale.trigger`.
+- **99th-card check:** a database trigger watches every change of owner and schedules the
+  finale (§4.9).
 
 ### 4.2 `battle`: the turn-based engine
 
@@ -370,44 +372,50 @@ Currency can't appear in an offer.
 
 ### 4.9 `finale`
 
-**Trigger** (called from `cards` on the 99th distinct Key card):
+**Trigger:** a database trigger on `card_instances`, not a call from game code, so no way
+of getting a card can miss it (challenge, lair, trade, PvP, admin grant). It runs at
+commit: when the new owner holds 99 distinct Key card numbers (#001–#099) in a live
+season, it inserts the season's one `finales` row.
 
-```ts
-function computeStart(now: Instant): Instant {
-  // 8:00 PM America/Chicago (DST-aware), at least 2 hours away
-  let candidate = atLocalTime(now, "America/Chicago", 20, 0);
-  if (candidate < now.plus({ hours: 2 })) candidate = candidate.plus({ days: 1 }); // via local date math
-  return candidate;
-}
-```
+- **Start:** `game.next_finale_start` gives 8:00 PM America/Chicago, the next one at least
+  2 hours away, using local date math so daylight saving can't shift it.
+- **Announcement:** within a minute, an in-app notification to every player: "A player has
+  collected the 99th card. A special event for all players begins in X hours." The holder
+  isn't named and the event isn't described; `finale_get` doesn't call it a quiz before it
+  starts either. A push to locked phones needs the APNs sender, which isn't built yet.
+- **Not reversible:** card losses don't matter, there is no RPC to trigger, move or cancel
+  it, and a season with a pending finale can't be archived. Only a win sets `post_win`.
 
-- Inserts a `finales` row (`state = scheduled`). It is **idempotent**: one finale per
-  season, and a second 99-holder doesn't create another.
-- Broadcasts a push notification and an in-app banner: "A player has collected the
-  99th card. A special event for all players begins in Xh Ym." The holder isn't named
-  and the event isn't described.
-- Not reversible. Card losses after the trigger don't affect it.
+**The quiz runs off the clock.** This replaces the planned authoritative Nakama match: a
+match lives in one server's memory, so a restart mid-quiz would have lost the prize event.
+Which question is open follows from `starts_at` alone (30 s per question, then a 5 s gap;
+100 questions take 58 minutes 20 seconds), and answers go straight to the database.
 
-**Live run:**
-- About 5 minutes before the start, quiz questions are decrypted into server memory.
-  They are never stored in plaintext.
-- **One Nakama authoritative match** that every player can join. Expected load is a few
-  hundred sockets, well within one node.
-- For each question, 1 to 100:
-  - The server broadcasts `{ordinal, prompt, choices shuffled per player}`. The
-    per-player permutation is derived from `hash(finaleId, userId, ordinal)`.
-  - It accepts **one** answer per player, timestamped on the server, for 30 s plus a
-    small allowance for network delay.
-  - Then it reveals nothing and moves to the next question. No live leaderboard, so
-    no one learns answers mid-quiz.
-- **Scoring:** correct count, then the lowest total latency. The winner receives card
-  #100 through the ledger, and a prize-claim record is created.
-- **Prize claim:** ID verification (third-party vendor) plus tax forms. The admin
-  console shows the winner's ledger history and anti-cheat signals before payout.
-- **Afterwards:** the season state becomes `post_win`. Play continues and no new
-  finale can trigger.
-- **Reconnects:** a player who drops can rejoin mid-quiz. Questions they missed score
-  as wrong.
+- **States:** `scheduled` → `armed` → `finished`. `game.finale_advance` moves it, called
+  every minute by the scheduler (`admin_finale_tick`) and by any `finale_get` that finds
+  it due. Only one caller at a time does the work.
+- **Arming**, from 5 minutes before the start: needs all 100 questions and card #100.
+  Then the questions are locked and the timings fixed on the row.
+- **If it isn't ready** by its start (missing content, or the server was down), or nobody
+  eligible answers anything, it moves to the next evening and is announced again. The
+  server logs an error for each.
+- **`finale_get`:** the open question for this player, with server times. The app calls it
+  at each question's start. Choices are shuffled by an HMAC of finale, player and question
+  under `CONTENT_KEY`; a plain hash could be worked out from this public code.
+- **`finale_answer`** (signed request): one answer per question. The first stands, and a
+  retry returns it. Time counts from when the question opened to when the request reached
+  the server, with 2 s of allowance for the network. It never says whether it was right.
+- **Reconnects:** just ask again. A missed question is wrong.
+- **Score:** right answers, then the lowest total time. A question left out counts its
+  full 30 s. Exact ties to the millisecond go by user ID.
+- **Winning** is one transaction: card #100 through the ledger (`via = 'finale'`), the
+  prize claim, the season to `post_win`. Players then see their own score and whether
+  they won, not who won.
+- **Not eligible for the prize:** `prize_exclusions` lists the owner and testers who have
+  seen real content. They can play but are skipped.
+- **Prize claim:** a Game Master records that ID and tax forms were checked, then marks it
+  paid (final) or void (with a reason). The documents themselves are never stored here.
+  The console shows the top scores with anti-cheat signals and reports.
 
 ### 4.10 `shop` + IAP
 
@@ -786,14 +794,16 @@ ledger or an `admin_audit` table.
   bundle upload (encrypted on upload), grader config, test session from any
   location (staff override, logged).
 - **Event scheduler:** windows, postponement.
-- **Quiz editor:** one question per challenge, plus Q100.
+- **Quiz editor:** one question per Key card, plus Q100. Locked from 5 minutes before the
+  finale until it is over.
 - **NPC editor:** persona, knowledge sheet, location, limits.
 - **Monsters, habitats, lairs and loot tables.**
 - **Shops and districts.**
 - **Exclusion zones:** imported from OpenStreetMap (roads, water) and edited by hand.
 - **Live dashboards:** supply levels, active players, the review queue (anti-cheat
-  flags, reports), the ledger viewer per user, and finale control (status only, no
-  manual trigger).
+  flags, reports) and the ledger viewer per user.
+- **Finale:** status and readiness only (no manual trigger), top scores, the prize claim
+  and the list of people who can't win.
 
 ### Partner Portal
 
@@ -859,7 +869,7 @@ The no-guide rule is protected by architecture, not obscurity:
 | Challenge locations | DB (geofences) | Never sent. The client learns about a challenge when it is standing in an eligible spot and asks |
 | Challenge content | Encrypted bundles in private storage; source in a private repo | Signed URL + per-session key, only when eligible; purged after |
 | Challenge answers | Server grader config (hashed where possible) | Never |
-| Quiz questions | DB, encrypted at rest | Broadcast one at a time during the live finale |
+| Quiz questions | DB, encrypted at rest | One at a time, each only while it is open in the live finale |
 | NPC knowledge | DB, per NPC | Only that NPC's sheet, only to the model, only inside its radius |
 | Spawn map | Derived on the server | Only within about 200 m of a verified location |
 
@@ -879,12 +889,13 @@ The app binary and this public repository contain **only engines, never content*
     publicly.
   - **Scaling path:** a bigger instance first. Nakama clusters later if ever needed.
 - **Secrets:** environment-injected. These include the Claude API key, App Store
-  keys, the APNs key, the bundle master key (used to wrap per-bundle keys) and the
-  quiz encryption key.
+  keys, the APNs key and `CONTENT_KEY` (wraps per-bundle keys and partner secrets, and
+  encrypts quiz questions). Losing `CONTENT_KEY` loses all three: back it up.
 - **Observability:** Nakama metrics (Prometheus), structured logs, an error tracker on
   the client, and alerts on RPC error rates and finale health.
-- **Finale readiness:** a load-test script simulates N clients through a full
-  100-question finale. It runs before launch and before any expected finale.
+- **Finale readiness:** `npm run load:finale` plays 300 clients through a full
+  100-question finale, about ten times faster than real. It runs against the local stack
+  only, before launch and before any expected finale. CI runs a short version.
 - **CI:**
   - TypeScript type-check, lint and unit tests for the server modules (mainly the
     battle engine, ledger invariants and finale scheduling).
@@ -908,7 +919,7 @@ monsters) runs **in parallel from Phase 3 on** and is the long pole.
 | 4. Challenges | Challenge sessions, encrypted bundles, WKWebView host + bridge, `challenge-sdk`, grader, chains, admin challenge editor, first native showpiece |
 | 5. Social | Proximity proofs (BLE + UWB), parties, nearby list, friends' positions, heat zones, ghost mode, block/report, trading, PvP, remote party card |
 | 6. World | AI NPC service + editor, events scheduler, Partner Portal + TOTP, shops by district |
-| 7. Finale | Trigger + scheduling, live quiz match, scoring, prize-claim flow, load test |
+| 7. Finale | Trigger + scheduling, live quiz, scoring, prize-claim flow, load test |
 | 8. Monetization | StoreKit 2 skins, server verification, refund handling |
 | 9. Hardening | Anti-cheat signals + review queue, collusion detection, backups and restore drill, observability |
 | 10. QA | Closed technical beta (throwaway content, full systems, mock finale). On-site walkthroughs of every real challenge by prize-ineligible testers |

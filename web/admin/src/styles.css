@@ -139,3 +139,27 @@ th {
 tr.editing {
   background: #fff7d6;
 }
+
+section .stack-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  max-width: 560px;
+}
+.stack-form label {
+  display: grid;
+  gap: 2px;
+}
+.stack-form fieldset {
+  display: grid;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+}
+.stack-form input:not([type='radio'], [type='checkbox']) {
+  width: 85%;
+}
+.stack-form button {
+  justify-self: start;
+}

@@ -28,6 +28,8 @@
     "db:new": "docker compose run --rm migrate new",
     "smoke": "./scripts/smoke.sh",
     "e2e": "node scripts/e2e.mjs",
+    "e2e:finale": "node scripts/finale.mjs",
+    "load:finale": "node scripts/finale.mjs --players 300 --questions 100 --seconds 2 --gap 1",
     "e2e:strict": "npm run test:live -w services/integrity",
     "test:db": "npm run test:db -w server",
     "admin:dev": "npm run dev -w web/admin",

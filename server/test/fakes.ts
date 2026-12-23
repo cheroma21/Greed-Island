@@ -46,6 +46,7 @@ export function fakeNakama(overrides: Partial<nkruntime.Nakama> = {}): nkruntime
     base64Encode: notImplemented('base64Encode'),
     base64UrlEncode: notImplemented('base64UrlEncode'),
     httpRequest: notImplemented('httpRequest'),
+    notificationSendAll: notImplemented('notificationSendAll'),
     accountDeleteId: notImplemented('accountDeleteId'),
     authenticateEmail: notImplemented('authenticateEmail'),
     ...overrides,

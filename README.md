@@ -34,6 +34,8 @@ npm run dev:up        # build modules, start Postgres/PostGIS, run migrations, s
 npm run smoke         # call the healthcheck RPC: expects {"ok":true,...,"db":"ok"}
 npm run e2e           # sign in, verify a phone, locations, cards, admin, battles, challenges, presence, parties, trades, PvP and party battles (dev mode)
 npm run test:db       # ledger, battle and challenge functions against Postgres, incl. concurrency
+npm run e2e:finale    # a short finale: trigger, quiz, winner, prize claim
+npm run load:finale   # the same with 300 players and 100 questions (about 6 minutes)
 npm run e2e:strict    # App Attest end to end with a throwaway CA (restarts the stack)
 npm run dev:logs      # follow Nakama logs
 npm run dev:down      # stop (keeps data); dev:reset also wipes the database
@@ -57,8 +59,8 @@ npm run admin:dev     # http://127.0.0.1:5173, proxies /v2 to the local Nakama
 The console covers seasons, the card editor with live supply, challenges and their
 encrypted bundles, monsters and loot tables,
 the world (habitats, exclusion zones and lairs as GeoJSON), per-season settings, player
-lookup with grants, player reports, and the ledger viewer. The `scheduler` container runs the monthly
-supply top-up and closes idle battles every 5 minutes.
+lookup with grants, player reports, the quiz editor, the finale and its prize claim, and the ledger viewer. The `scheduler` container runs the monthly
+supply top-up, closes idle battles every 5 minutes and checks the finale every minute.
 
 To see monsters while developing, create a roaming monster (Monsters page) and raise
 "Spawns per cell" in Settings; spawns appear around your reported location.
@@ -133,5 +135,7 @@ real service by configuration only:
 
 - **The iOS app hasn't run on a real phone.** CI builds it and runs its unit tests in the
   Simulator. Bluetooth, App Attest and the screens themselves still need trying by hand.
+- **The finale has no app screens yet**, and its announcement only reaches players who have
+  the app open: push needs an Apple Developer account and an APNs sender.
 - **AI characters haven't been tried with a real model.** Tests use canned replies and a
   fake API response. Needs an API key and an `NPC_MODELS` choice.

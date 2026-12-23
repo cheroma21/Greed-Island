@@ -52,6 +52,8 @@ jobs:
         run: ./scripts/smoke.sh
       - name: End-to-end (auth, phone, location, cards, admin)
         run: node scripts/e2e.mjs
+      - name: Finale, start to payout
+        run: node scripts/finale.mjs
       - name: Install dependencies
         run: npm ci
       - name: Ledger database tests (constraints, concurrency)
