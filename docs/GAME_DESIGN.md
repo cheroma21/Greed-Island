@@ -164,6 +164,29 @@ remote players to one battle).
 - **Exclusions:** nothing spawns on roads, water or private property, or in unsafe
   zones.
 
+### Places
+
+Game Masters choose which real places appear on the map, so it isn't flooded. A business
+that isn't chosen doesn't show at all. Every place works only when the player is standing
+near it.
+
+| Building | Real place | What it does |
+|---|---|---|
+| Tavern | Bars and restaurants | Free food that restores health |
+| Apothecary | Pharmacies | Free healing potions, stronger than food |
+| Curio Shop (working name) | Shops | Buys and sells Common cards |
+| Blacksmith | Chosen by Game Masters | Sells and upgrades weapons |
+| Armory | Chosen by Game Masters | Sells and upgrades armor |
+
+- **Free stops:** taverns and apothecaries have a coin to spin. Each player can spin each
+  stop once every **15 minutes**. Items go to the Binder.
+- Free food and potions can't be sold to shops, so stops can't be farmed for currency.
+- **Upgrades** turn one weapon or armor card into its next version, for currency plus
+  materials that monsters drop.
+- Only the best weapon and the best armor in the Deck count in a fight.
+- **Status:** tried out in the simulator. The server still has district-wide shops, with no
+  stops, single-building shops or upgrades yet.
+
 ## 10. Player visibility and safety
 
 - **Friends and party members** see each other's exact position.
