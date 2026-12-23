@@ -86,6 +86,11 @@ remote players to one battle).
   - A speed stat sets turn order.
   - Players attack, cast spells, use items and defend.
   - Battles include status effects and an HP/MP-style resource economy.
+  - **Damage carries over** from one monster fight to the next, whether the player wins,
+    loses or flees. Food and potions restore it on the map or in battle. At zero health a
+    player is knocked out and can't fight monsters until they eat or drink. MP refills for
+    each fight.
+  - PvP duels start both players at full health and don't change their health on the map.
   - Every spell, item and monster has an original name.
 - **Opponents:** monsters on the map, or other players.
 - **PvP:** players must be physically near each other, and both must consent.
@@ -166,18 +171,25 @@ remote players to one battle).
 
 ### Places
 
-Game Masters choose which real places appear on the map, so it isn't flooded. A business
-that isn't chosen doesn't show at all. Every place works only when the player is standing
-near it.
+Game Masters choose which real places appear on the map, so it isn't flooded. Landmarks and
+well-known spots come first: parks, monuments, museums, plazas, theaters and stadiums. A
+place that isn't chosen doesn't show at all. Every place works only when the player is
+standing near it.
 
-| Building | Real place | What it does |
+**Any place can be any building.** The kind doesn't have to match what is really there. It
+is picked to keep the map balanced.
+
+| Building | What it does | Share of places |
 |---|---|---|
-| Tavern | Bars and restaurants | Free food that restores health |
-| Apothecary | Pharmacies | Free healing potions, stronger than food |
-| Curio Shop (working name) | Shops | Buys and sells Common cards |
-| Blacksmith | Chosen by Game Masters | Sells and upgrades weapons |
-| Armory | Chosen by Game Masters | Sells and upgrades armor |
+| Tavern | Free food that restores health | About 38% |
+| Apothecary | Free healing potions, stronger than food | About 22% |
+| Curio Shop (working name) | Buys and sells Common cards | About 18% |
+| Blacksmith | Sells and upgrades weapons | About 11% |
+| Armory | Sells and upgrades armor | About 11% |
 
+- **Spacing:** places sit at least 80 m apart. They are closer together where people walk
+  (downtown, the university, City Park) and farther apart elsewhere. No part of town should
+  be without a free stop nearby.
 - **Free stops:** taverns and apothecaries have a coin to spin. Each player can spin each
   stop once every **15 minutes**. Items go to the Binder.
 - Free food and potions can't be sold to shops, so stops can't be farmed for currency.
@@ -185,7 +197,7 @@ near it.
   materials that monsters drop.
 - Only the best weapon and the best armor in the Deck count in a fight.
 - **Status:** tried out in the simulator. The server still has district-wide shops, with no
-  stops, single-building shops or upgrades yet.
+  carried damage, stops, single-building shops or upgrades yet.
 
 ## 10. Player visibility and safety
 
