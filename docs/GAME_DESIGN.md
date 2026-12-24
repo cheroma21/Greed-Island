@@ -65,6 +65,11 @@ remote players to one battle).
 - **Binder:** void storage. Anything in the Binder can't be used and can't be stolen.
 - **Deck:** what you carry on your person. Only Deck items can be used in battle or
   traded, and they can be lost.
+- **Every card has a card face:** its name, a picture, its type, what it does in plain
+  words, and its rarity. Key cards also show their slot number; Commons have none. The
+  frame color shows the type, and Key card frames show the rarity. Frames and art are our
+  own. Players browse the Binder and Deck as card pictures, tap one to see it large, and
+  swipe through the rest. In the simulator, not in the iPhone app yet.
 - **Deck slots:** the Deck has a slot limit that grows with level.
 - **Frozen Deck:** the Deck freezes when a battle challenge is issued and stays frozen
   until the battle ends.
