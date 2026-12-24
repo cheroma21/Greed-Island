@@ -76,9 +76,12 @@ remote players to one battle).
 
 - Levels and XP, plus gear.
 - **Open classes:** Fighter, Mage, Healer and Scout. A class only adds bonuses: a Mage's
-  damage spells hit harder, a Fighter's attacks do. **Nothing is exclusive.** Every class
-  can use every card, spell, weapon and skill. Players can change class whenever they
-  aren't fighting. In the engine and simulator, not live yet.
+  damage spells hit harder, a Fighter's attacks do. **Nothing is exclusive.** Every
+  class can use every card, spell, weapon and skill. **Changing class is a big
+  decision:** the first choice is free, and each change uses up a re-class item.
+  Everyone starts with one, for when they know the game better. After that it is
+  expensive to buy (500 coins in the simulator, one a day). It can't be sold or traded,
+  so the free one has no cash value. In the engine and simulator, not live yet.
 - **No permanent stat bonuses** beyond levels, so late joiners aren't left behind.
 - Levels have a low per-season cap.
 - In PvP, levels are scaled toward even, so gear and tactics decide fights, not
