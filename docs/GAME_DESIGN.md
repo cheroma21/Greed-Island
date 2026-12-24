@@ -70,6 +70,12 @@ remote players to one battle).
   frame color shows the type, and Key card frames show the rarity. Frames and art are our
   own. Players browse the Binder and Deck as card pictures, tap one to see it large, and
   swipe through the rest. In the simulator, not in the iPhone app yet.
+- **Numbered slots:** the Binder has a slot for each of the 100 Key cards, nine to a page,
+  with #100 alone on the last page. An owned card shows in full color. One the player has
+  seen but doesn't own is grayed out, and can still be read. One they've never seen is a
+  blank slot with only its number. A card counts as seen once the player has owned it,
+  been offered it in a trade, or had it played in their battle. The server decides what a
+  player has seen, and never sends the app anything about an unseen card.
 - **Deck slots:** the Deck has a slot limit that grows with level.
 - **Frozen Deck:** the Deck freezes when a battle challenge is issued and stays frozen
   until the battle ends.
