@@ -62,6 +62,13 @@ export interface Summon {
   effect: ActiveEffect;
 }
 
+/** How much better than usual someone is at each kind of action. Missing means 1. */
+export interface Boost {
+  physical?: number;
+  magic?: number;
+  healing?: number;
+}
+
 export interface BattleOptions {
   /** Roll for an ambush, a surprise or being surrounded. PvE only. */
   openings?: boolean;
@@ -100,6 +107,7 @@ export interface CombatantSetup {
   /** The surge gauge, 0-100, if it carries over. */
   surge?: number;
   traits?: MonsterTraits;
+  boost?: Boost;
 }
 
 export interface ActiveStatus {
@@ -139,6 +147,7 @@ export interface Combatant {
   /** One-time things that have happened: 'summon', 'safety', 'finisher', 'taken', … */
   done?: string[];
   traits?: MonsterTraits;
+  boost?: Boost;
 }
 
 export interface Contribution {
@@ -353,6 +362,7 @@ export function startBattle(
     if (s.userId) c.userId = s.userId;
     if (s.monsterId) c.monsterId = s.monsterId;
     if (s.row) c.row = s.row;
+    if (s.boost) c.boost = { ...s.boost };
     if (s.commands) c.commands = [...s.commands];
     if (s.summon) c.summon = clone(s.summon);
     if (s.traits) c.traits = clone(s.traits);
@@ -745,7 +755,11 @@ function applyPart(
         return;
       }
       const revived = !target.alive;
-      const amount = Math.max(1, Math.round(part.power * (1 + effectiveStat(actor, 'mag') / 10)));
+      const better = actor.boost?.healing ?? 1;
+      const amount = Math.max(
+        1,
+        Math.round(part.power * (1 + effectiveStat(actor, 'mag') / 10) * better),
+      );
       const before = revived ? 0 : target.hp;
       target.alive = true;
       target.hp = Math.min(target.max.hp, before + amount);
@@ -913,7 +927,7 @@ function situation(
   target: Combatant,
   physical: boolean,
 ): number {
-  let m = 1;
+  let m = (physical ? actor.boost?.physical : actor.boost?.magic) ?? 1;
   const surrounded = state.opening === 'surrounded';
   const back = (c: Combatant) => c.row === 'back' && !(surrounded && c.side === 'players');
   if (physical && back(actor) && !hasTrait(actor, 'ranged')) m *= 0.5;
@@ -1235,8 +1249,6 @@ function monsterTurn(state: BattleState, m: Combatant, events: BattleEvent[]): v
     name: ability.name,
     targets: targets.map((t) => t.id),
   });
-  const every = ability.levelMultiple;
-  if (every) targets = targets.filter((x) => x.level % every === 0);
   if (ability.learnable) witness(state, m, ability, events);
   castEffect(state, m, e, targets, events);
 }

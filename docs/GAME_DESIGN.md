@@ -74,7 +74,12 @@ remote players to one battle).
 
 ## 5. Character progression
 
-- Levels and XP, plus gear. **No jobs or classes.**
+- Levels and XP, plus gear.
+- **Open classes:** Fighter, Mage, Healer and Scout. A class only adds bonuses: a Mage's
+  damage spells hit harder, a Fighter's attacks do. **Nothing is exclusive.** Every class
+  can use every card, spell, weapon and skill. Players can change class whenever they
+  aren't fighting. In the engine and simulator, not live yet.
+- **No permanent stat bonuses** beyond levels, so late joiners aren't left behind.
 - Levels have a low per-season cap.
 - In PvP, levels are scaled toward even, so gear and tactics decide fights, not
   grinding time.
@@ -159,7 +164,12 @@ timing or button sequences.
   rounds and keeps its wounds, and **three great beasts** across the city with a reward
   for beating all three.
 - **Auto-battle:** plays simple turns, and never spends an item or a Key card.
-- **Duels** use cards, equipment, rows and charging only: no charms, spirits or skills.
+- **Monster items:** one keeps ordinary monsters away for 10 minutes, another draws them in.
+  Using one replaces the other. Bosses and lairs ignore both.
+- **Duels** use cards, equipment, class, rows and charging only. **Charms, spirits and
+  skills don't count.**
+- **Battles stay turn-based.** Time never runs while someone chooses, apart from the
+  existing turn limit when several people are fighting.
 
 Ideas kept for challenges, not built: groups in different places opening the way for each
 other, holding a line against waves, performing a scene from memory, questioning many
@@ -316,6 +326,12 @@ is picked to keep the map balanced.
   items) and skins.
 - **Shops deal only in Commons.** They never buy or sell Key cards, and never buy skins.
   A shop can limit how many of an item one player buys per day.
+- **Auction house:** the game itself sells rare Commons to the highest bidder, so the
+  coins leave the economy and never pass between players. Never Key cards. A bid is held
+  when placed and returned in full when outbid. Each bid must beat the last by 10% (at
+  least 5 coins). A bid in the last minute adds a minute, up to 10 in all. Bidding is in
+  person, at the auction house. In the simulator, not live yet.
+- **No betting:** no staked items, no wagers and no slot-style attacks.
 - **Real money:** buys **cosmetics only**, through Apple in-app purchase. It never
   buys anything that affects winning.
 
@@ -355,7 +371,6 @@ is picked to keep the map balanced.
 - Nonprofit Key cards #4 and #5.
 - The prize amount and how it's funded.
 - Launch dates.
-- Which tactics (§6) go live, and whether charms, spirits and skills count in duels.
-- Whether to add an arena with staked items, a player auction, permanent stat bonuses, or
-  attacks that only hit certain levels. The engine supports the last; nothing uses it.
+- Which tactics (§6) go live, and when.
+- Class bonus sizes, and how often the auction house opens and what it sells.
 - Exact cap numbers, Deck slot counts, the level cap and the cooldown values.

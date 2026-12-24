@@ -128,8 +128,6 @@ export interface MonsterAbility {
   effect: ActiveEffect;
   /** Players who see it used can learn it. */
   learnable?: boolean;
-  /** Only hits targets whose level is a multiple of this. */
-  levelMultiple?: number;
 }
 
 /** What makes a monster more than its stats. Every field is optional. */

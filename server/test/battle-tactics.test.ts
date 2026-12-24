@@ -427,27 +427,22 @@ describe('monster behavior', () => {
     expect(who(state, 'm').alive).toBe(true);
   });
 
-  it('level-keyed abilities spare other levels, and seen abilities can be learned', () => {
+  it('abilities a player sees can be learned', () => {
     const wave = {
       name: 'Wave',
       weight: 100,
       learnable: true,
-      levelMultiple: 4,
       effect: { ...bolt, mpCost: 0, target: 'all_enemies' as const },
     };
-    const total = (level: number) => {
-      let n = 0;
-      for (let i = 0; i < 10; i++) {
-        const { state } = startBattle(`v${i}`, [hero({ level }), foe({}, { abilities: [wave] })]);
-        const r = act(state, 'p', { type: 'defend' });
-        if (!has(r.events, 'ability')) continue;
-        expect(r.state.witnessed).toEqual({ p: ['Wave'] });
-        n += dealt(r.events, 'p');
-      }
-      return n;
-    };
-    expect(total(4)).toBeGreaterThan(0);
-    expect(total(5)).toBe(0);
+    let seen = 0;
+    for (let i = 0; i < 10; i++) {
+      const { state } = startBattle(`v${i}`, [hero(), foe({}, { abilities: [wave] })]);
+      const r = act(state, 'p', { type: 'defend' });
+      if (!has(r.events, 'ability')) continue;
+      expect(r.state.witnessed).toEqual({ p: ['Wave'] });
+      seen++;
+    }
+    expect(seen).toBeGreaterThan(0);
   });
 
   it('a guarded monster is exposed once it stands alone', () => {

@@ -229,9 +229,11 @@ Because the engine is pure, it can be tested exhaustively and replayed from
 - **Contribution:** damage dealt + healing done + damage prevented, per participant.
 - **Tactics (engine only so far):** rows, openings, elements, extra commands, charm traits,
   spirits (`core/spirits.ts`) and monster behaviors are optional fields on
-  `CombatantSetup`. A setup without them plays, and draws random numbers, as before, and
+  `CombatantSetup`. Classes (`core/classes.ts`) and auction rules (`core/auction.ts`) are
+  pure functions too. A setup without them plays, and draws random numbers, as before, and
   stored battles still load. Going live needs a `charm` card kind, monster traits in the
-  database and admin console, per-player tables for spirits and skills, and the iOS
+  database and admin console, per-player tables for class, spirits and skills, auction tables whose bids and refunds
+  go through ledger functions, and the iOS
   screens. `parseAction` accepts the new actions, and the engine refuses any that the
   setup doesn't grant.
 - **When the battle ends:**
