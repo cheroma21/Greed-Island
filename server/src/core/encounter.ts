@@ -1,6 +1,12 @@
 // Turns database rows into battle combatants, and a finished battle into the ledger
 // changes to commit. Pure, so the rules are unit-tested without a database.
-import { parseCardEffect, type MonsterAbility, type Passive, type Stats } from './battle/effects';
+import {
+  parseCardEffect,
+  type MonsterAbility,
+  type MonsterTraits,
+  type Passive,
+  type Stats,
+} from './battle/effects';
 import type { BattleState, CombatantSetup, DeckCard, Equipment } from './battle/engine';
 import { seedRng, nextInt } from './battle/rng';
 import { rollLoot, type LootTable, type MonsterRank } from './loot';
@@ -43,7 +49,8 @@ function passiveScore(p: Passive): number {
  * The player's side of a fight. Usable cards come from the Deck; of the weapons and the
  * gear carried, the best of each (by total bonus) is equipped. Cards with no battle
  * effect yet are left out. Content errors in a card's effect also leave it out, rather
- * than blocking the fight.
+ * than blocking the fight. Up to two charms are worn: the ones the player chose, if the
+ * Deck holds them.
  */
 export function playerCombatant(
   id: string,
@@ -51,8 +58,10 @@ export function playerCombatant(
   name: string,
   level: number,
   rows: DeckRow[],
+  charms: string[] = [],
 ): CombatantSetup {
   const deck: DeckCard[] = [];
+  const worn: Equipment[] = [];
   const best: Record<'weapon' | 'gear', Equipment | null> = { weapon: null, gear: null };
   for (const row of rows) {
     let effect;
@@ -73,6 +82,16 @@ export function playerCombatant(
         effect: effect.active,
       });
     }
+    if (row.kind === 'charm' && charms.includes(row.ref) && worn.length < 2) {
+      worn.push({
+        ref: row.ref,
+        cardId: row.cardId,
+        name: row.name,
+        passive: effect.passive ?? {},
+        ...(effect.traits && { traits: effect.traits }),
+        key: row.key,
+      });
+    }
     if (effect.passive && (row.kind === 'weapon' || row.kind === 'gear')) {
       const current = best[row.kind];
       if (!current || passiveScore(effect.passive) > passiveScore(current.passive)) {
@@ -81,12 +100,13 @@ export function playerCombatant(
           cardId: row.cardId,
           name: row.name,
           passive: effect.passive,
+          ...(effect.traits && { traits: effect.traits }),
           key: row.key,
         };
       }
     }
   }
-  const equipment = [best.weapon, best.gear].filter((e): e is Equipment => e !== null);
+  const equipment = [best.weapon, best.gear, ...worn].filter((e): e is Equipment => e !== null);
   return { id, side: 'players', name, level, stats: baseStats(level), userId, deck, equipment };
 }
 
@@ -102,6 +122,7 @@ export interface MonsterRow {
   currencyMax: number;
   allowsFlee: boolean;
   loot: LootTable | null;
+  traits?: MonsterTraits;
 }
 
 export function monsterCombatant(id: string, m: MonsterRow): CombatantSetup {
@@ -114,6 +135,7 @@ export function monsterCombatant(id: string, m: MonsterRow): CombatantSetup {
     monsterId: m.id,
     abilities: m.abilities,
     allowsFlee: m.allowsFlee && m.rank !== 'boss',
+    ...(m.traits && { traits: m.traits }),
   };
 }
 
@@ -288,6 +310,14 @@ export function partyResult(input: PartyResultInput): PartyResult {
         mine.set(d.cardId, (mine.get(d.cardId) ?? 0) + d.qty);
         loot.set(who.m.userId, mine);
       }
+    }
+  }
+  // Items won with the take command are kept on a win, on top of the drops.
+  for (const { m } of eligible) {
+    for (const cardId of state.taken?.[m.combatantId] ?? []) {
+      const mine = loot.get(m.userId) ?? new Map<string, number>();
+      mine.set(cardId, (mine.get(cardId) ?? 0) + 1);
+      loot.set(m.userId, mine);
     }
   }
   for (const { m, r } of eligible) {

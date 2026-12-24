@@ -124,6 +124,47 @@ remote players to one battle).
   - Loot is handed out randomly, weighted by contribution: damage dealt, healing done
     and damage prevented all count.
 
+### Tactics (being tried in the simulator)
+
+The battle rules below are in the engine, tested, and playable in the simulator. They are
+**not in the live game yet**: the database, admin console and iOS app don't know about
+them, so today's server battles play as before. Every choice is a menu tap. Nothing needs
+timing or button sequences.
+
+- **Rows:** in the back row, physical hits do half damage both ways. Ranged weapons ignore
+  this for the attacker. Changing rows takes a turn.
+- **Openings:** a fight can start with the players striking first, being ambushed (rows
+  reversed) or being surrounded (no safe back row). Never against a boss.
+- **Elements:** fire, frost, storm, water, wind, earth, light, shadow. A monster can be
+  weak to, resist, ignore or absorb each one. What a player finds out is remembered.
+- **More conditions:** guard, ward, haste, slow, sleep, confusion, rage, blind, dodge,
+  mirror (sends a spell back), doom (a countdown), second wind (get up once).
+- **Commands:** charge (skip turns for one bigger attack), take (grab an item from a
+  monster, kept only on a win), surge (a gauge that fills in fights and carries over).
+  Badly hurt fighters have a small chance of one finishing blow per fight.
+- **Charms:** a player wears two. They change rules, not numbers: striking back, half-cost
+  spells, protection from conditions, covering a friend, swallowing a spell for MP,
+  repeating the last spell.
+- **Spirits:** found around the city. One travels with a player. It can be called once per
+  fight, gives a small bonus while it's there, and teaches its skills as fights are won.
+- **Skills:** learned from spirits or by seeing a monster use them. Four can be ready at
+  once. They are never spent, stolen or traded. One skill changes with the place: near
+  water, in wild areas, or in town.
+- **Weapons with a twist:** ranged, double hits, stronger at high or low health, and a
+  tarnished weapon that turns great after five wins.
+- **Monster behavior:** bracing (don't hit it now), counterattacks, moving weaknesses, a
+  last act on defeat, undead that healing hurts, ones that fall when their MP runs out,
+  and leaders protected by their group.
+- **On the map:** treasure chests (some bite), a **roaming boss** that leaves after a few
+  rounds and keeps its wounds, and **three great beasts** across the city with a reward
+  for beating all three.
+- **Auto-battle:** plays simple turns, and never spends an item or a Key card.
+- **Duels** use cards, equipment, rows and charging only: no charms, spirits or skills.
+
+Ideas kept for challenges, not built: groups in different places opening the way for each
+other, holding a line against waves, performing a scene from memory, questioning many
+people against the clock, and a puzzle where some witnesses lie.
+
 ## 7. Parties
 
 - **Size:** 2–6 players. Special events and certain hard challenges require 10.
@@ -314,4 +355,7 @@ is picked to keep the map balanced.
 - Nonprofit Key cards #4 and #5.
 - The prize amount and how it's funded.
 - Launch dates.
+- Which tactics (§6) go live, and whether charms, spirits and skills count in duels.
+- Whether to add an arena with staked items, a player auction, permanent stat bonuses, or
+  attacks that only hit certain levels. The engine supports the last; nothing uses it.
 - Exact cap numbers, Deck slot counts, the level cap and the cooldown values.

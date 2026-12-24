@@ -75,11 +75,11 @@ describe('parseCardEffect', () => {
     ).toThrow(/power/);
     expect(() =>
       parseCardEffect(
-        { active: { target: 'enemy', parts: [{ kind: 'status', status: { type: 'doom' } }] } },
+        { active: { target: 'enemy', parts: [{ kind: 'status', status: { type: 'nonsense' } }] } },
         'spell',
       ),
     ).toThrow(/type/);
-    expect(() => parseCardEffect({ other: 1 }, 'spell')).toThrow(/active and passive/);
+    expect(() => parseCardEffect({ other: 1 }, 'spell')).toThrow(/active, passive and traits/);
   });
 
   it('parses monster stats and abilities', () => {

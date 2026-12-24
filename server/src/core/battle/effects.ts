@@ -19,8 +19,70 @@ export const STATUS_TYPES = [
   'mag_down',
   'spd_up',
   'spd_down',
+  'guard',
+  'ward',
+  'haste',
+  'slow',
+  'sleep',
+  'confuse',
+  'rage',
+  'blind',
+  'dodge',
+  'reflect',
+  'doom',
+  'second_wind',
+  'surge',
 ] as const;
 export type StatusType = (typeof STATUS_TYPES)[number];
+
+/** Statuses that help whoever has them; a cleanse leaves these alone. */
+export const GOOD_STATUSES: readonly StatusType[] = [
+  'regen',
+  'guard',
+  'ward',
+  'haste',
+  'dodge',
+  'reflect',
+  'second_wind',
+  'surge',
+];
+
+export const ELEMENTS = [
+  'fire',
+  'frost',
+  'storm',
+  'water',
+  'wind',
+  'earth',
+  'light',
+  'shadow',
+] as const;
+export type Element = (typeof ELEMENTS)[number];
+export type Affinity = 'weak' | 'resist' | 'immune' | 'absorb';
+
+/** What a weapon, gear or charm changes beyond numbers. */
+export const TRAITS = [
+  'ranged', // full damage from the back row
+  'twin', // two lighter strikes
+  'thrifty', // MP costs halved
+  'counter', // may strike back when hit
+  'keen', // more critical hits
+  'mending', // regen for the whole fight
+  'swift', // starts with haste
+  'steady', // can't be confused, enraged or put to sleep
+  'clear', // can't be blinded or silenced
+  'grounded', // can't be doomed
+  'guardian', // takes blows meant for badly hurt allies
+  'safety', // guard and ward the first time health runs low
+  'lookout', // never caught off guard
+  'nimble', // better odds when taking items
+  'grit', // hits harder as health falls
+  'vigor', // hits harder at high health
+  'absorber', // allows the absorb command
+  'echoing', // allows the echo command
+  'cursed', // starts poisoned and slowed
+] as const;
+export type Trait = (typeof TRAITS)[number];
 
 export const STAT_KEYS = ['hp', 'mp', 'atk', 'def', 'mag', 'res', 'spd'] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
@@ -36,10 +98,11 @@ export interface StatusSpec {
 }
 
 export type EffectPart =
-  | { kind: 'damage'; power: number; stat: 'atk' | 'mag'; status?: StatusSpec }
+  | { kind: 'damage'; power: number; stat: 'atk' | 'mag'; status?: StatusSpec; element?: Element }
   | { kind: 'heal'; power: number; revive: boolean }
   | { kind: 'status'; status: StatusSpec }
   | { kind: 'restore_mp'; amount: number }
+  | { kind: 'drain_mp'; amount: number }
   | { kind: 'shield'; amount: number; turns: number }
   | { kind: 'cleanse' };
 
@@ -56,12 +119,42 @@ export type Passive = Partial<Stats>;
 export interface BattleEffect {
   active?: ActiveEffect;
   passive?: Passive;
+  traits?: Trait[];
 }
 
 export interface MonsterAbility {
   name: string;
   weight: number;
   effect: ActiveEffect;
+  /** Players who see it used can learn it. */
+  learnable?: boolean;
+  /** Only hits targets whose level is a multiple of this. */
+  levelMultiple?: number;
+}
+
+/** What makes a monster more than its stats. Every field is optional. */
+export interface MonsterTraits {
+  affinity?: Partial<Record<Element, Affinity>>;
+  /** Healing hurts it. */
+  undead?: boolean;
+  /** Falls when its MP runs out. */
+  mpBound?: boolean;
+  /** Takes a quarter of the damage while it has company. */
+  guarded?: boolean;
+  /** Chance to answer a hit of this kind with a blow of its own. */
+  counter?: { to: 'physical' | 'magic' | 'any'; chance: number };
+  /** Every `every` rounds it braces: hits barely hurt and are answered hard. */
+  brace?: { every: number; power: number };
+  /** Its weakness moves along this list every other round. */
+  shifts?: Element[];
+  /** Used once as it falls. */
+  lastAct?: MonsterAbility;
+  /** Gets angry when badly hurt. */
+  fury?: boolean;
+  /** Leaves after this many rounds, keeping its wounds. */
+  leavesAfter?: number;
+  /** What the take command can win: usually the first, rarely the second. */
+  carries?: { common?: string; rare?: string };
 }
 
 class EffectError extends Error {}
@@ -106,7 +199,7 @@ function parsePart(raw: unknown, where: string): EffectPart {
   const o = obj(raw, where);
   const kind = oneOf(
     o.kind,
-    ['damage', 'heal', 'status', 'restore_mp', 'shield', 'cleanse'] as const,
+    ['damage', 'heal', 'status', 'restore_mp', 'drain_mp', 'shield', 'cleanse'] as const,
     `${where}.kind`,
   );
   switch (kind) {
@@ -118,6 +211,7 @@ function parsePart(raw: unknown, where: string): EffectPart {
           o.stat === undefined ? 'atk' : oneOf(o.stat, ['atk', 'mag'] as const, `${where}.stat`),
       };
       if (o.status !== undefined) part.status = parseStatus(o.status, `${where}.status`);
+      if (o.element !== undefined) part.element = oneOf(o.element, ELEMENTS, `${where}.element`);
       return part;
     }
     case 'heal':
@@ -125,6 +219,7 @@ function parsePart(raw: unknown, where: string): EffectPart {
     case 'status':
       return { kind, status: parseStatus(o.status, `${where}.status`) };
     case 'restore_mp':
+    case 'drain_mp':
       return { kind, amount: int(o.amount, `${where}.amount`, 1, 999) };
     case 'shield':
       return {
@@ -160,11 +255,13 @@ function parsePassive(raw: unknown): Passive {
   return out;
 }
 
+const WORN = ['weapon', 'gear', 'charm'];
+
 /**
  * Validates a card's battle effect for its kind:
  * - consumable and key: an active effect that is spent on use;
  * - spell: an active effect, reusable for MP unless `consume` is set;
- * - weapon and gear: passive stat bonuses only;
+ * - weapon, gear and charm: passive stat bonuses and traits only;
  * - skin, trade, remote_party: no battle effect.
  * An empty object means "no effect yet" and is allowed for every kind.
  */
@@ -173,11 +270,12 @@ export function parseCardEffect(raw: unknown, kind: string): BattleEffect {
     const o = obj(raw ?? {}, 'battleEffect');
     if (Object.keys(o).length === 0) return {};
     for (const k of Object.keys(o)) {
-      if (k !== 'active' && k !== 'passive') fail(`battleEffect may only have active and passive`);
+      if (k !== 'active' && k !== 'passive' && k !== 'traits')
+        fail(`battleEffect may only have active, passive and traits`);
     }
     const effect: BattleEffect = {};
     if (o.active !== undefined) {
-      if (kind === 'weapon' || kind === 'gear') fail(`${kind} cards only have passive bonuses`);
+      if (WORN.includes(kind)) fail(`${kind} cards only have passive bonuses`);
       if (!['key', 'consumable', 'spell'].includes(kind)) fail(`${kind} cards have no effect`);
       const active = parseActiveEffect(o.active);
       if (kind === 'key' || kind === 'consumable') active.consume = true;
@@ -187,8 +285,13 @@ export function parseCardEffect(raw: unknown, kind: string): BattleEffect {
       effect.active = active;
     }
     if (o.passive !== undefined) {
-      if (kind !== 'weapon' && kind !== 'gear') fail('only weapon and gear cards have passives');
+      if (!WORN.includes(kind)) fail('only weapon and gear cards have passives');
       effect.passive = parsePassive(o.passive);
+    }
+    if (o.traits !== undefined) {
+      if (!WORN.includes(kind)) fail('only weapon and gear cards have traits');
+      if (!Array.isArray(o.traits) || o.traits.length > 3) fail('traits must list up to 3');
+      effect.traits = o.traits.map((t, i) => oneOf(t, TRAITS, `traits[${i}]`));
     }
     return effect;
   } catch (err) {
